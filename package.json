@@ -10,6 +10,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
     "e2e": "playwright test",
+    "notices": "node scripts/notices.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

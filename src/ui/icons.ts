@@ -7,6 +7,7 @@ import check from '@tabler/icons/outline/check.svg?raw'
 import clipboardText from '@tabler/icons/outline/clipboard-text.svg?raw'
 import copy from '@tabler/icons/outline/copy.svg?raw'
 import crown from '@tabler/icons/outline/crown.svg?raw'
+import license from '@tabler/icons/outline/license.svg?raw'
 import headphones from '@tabler/icons/outline/headphones.svg?raw'
 import headphonesOff from '@tabler/icons/outline/headphones-off.svg?raw'
 import home from '@tabler/icons/outline/home.svg?raw'
@@ -43,6 +44,7 @@ const RAW = {
   copy,
   crown,
   headphones,
+  license,
   'headphones-off': headphonesOff,
   home,
   'info-circle': infoCircle,

@@ -140,3 +140,17 @@ test('WebView2 gerekli bir özelliği sağlamıyorsa uyumluluk ekranı gösteril
   await expect(page.getByText(/CompressionStream deflate-raw/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Oda kur' })).toHaveCount(0)
 })
+
+test('Hakkında: açık kaynak lisansları uygulamanın içinden okunabilir', async ({ browser }) => {
+  const alp = await newUser(browser, 'Alp')
+  users = [alp]
+  await alp.page.getByRole('button', { name: /Ayarlar/ }).first().click()
+  await alp.page.getByRole('tab', { name: 'Hakkında' }).click()
+  await expect(alp.page.getByText('MIT lisansı')).toBeVisible()
+  await alp.page.getByRole('button', { name: 'Lisansları göster' }).click()
+  const notices = alp.page.getByTestId('notices')
+  await expect(notices).toContainText('alp voice: third-party notices')
+  for (const part of ['GTCRN', 'WebView2LoaderStatic.lib', 'tauri ', 'svelte ', 'Permission is hereby granted']) await expect(notices).toContainText(part)
+  await alp.page.getByRole('button', { name: 'Lisansları gizle' }).click()
+  await expect(notices).toHaveCount(0)
+})

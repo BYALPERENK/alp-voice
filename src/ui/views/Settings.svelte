@@ -10,6 +10,7 @@
   import { saveSettingsSoon, settings } from '../../lib/settings.svelte'
   import { system } from '../../lib/system.svelte'
   import Icon from '../Icon.svelte'
+  import About from './About.svelte'
   import NoiseSettings from './NoiseSettings.svelte'
   import VadSettings from './VadSettings.svelte'
   import { ui, type SettingsTab } from '../ui.svelte'
@@ -21,6 +22,7 @@
     { id: 'talk', label: 'Konuşma' },
     { id: 'profile', label: 'Profil' },
     { id: 'diagnostics', label: 'Tanılama' },
+    { id: 'about', label: 'Hakkında' },
   ]
 
   // ---------- mikrofon testi ----------
@@ -236,6 +238,8 @@
         <input class="input narrow" maxlength="32" bind:value={nickDraft} onblur={commitNick} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
         <p class="muted small">Görüşmede karşı tarafın gördüğü ad. Hesap yok; bu ad yalnızca bu bilgisayarda saklanır.</p>
       </section>
+    {:else if ui.settingsTab === 'about'}
+      <About {info} />
     {:else}
       <section class="group">
         <h2>Uygulama</h2>

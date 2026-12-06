@@ -1,7 +1,7 @@
 // Arayüz gezinme durumu. Her şey tek pencerede: ana alanda görünüm değişir.
 
 export type View = 'main' | 'settings'
-export type SettingsTab = 'audio' | 'talk' | 'profile' | 'diagnostics'
+export type SettingsTab = 'audio' | 'talk' | 'profile' | 'diagnostics' | 'about'
 
 export const ui = $state({
   view: 'main' as View,
