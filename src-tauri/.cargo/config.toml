@@ -1,0 +1,3 @@
+# C çalışma zamanını exe'ye gömer: temiz bir Windows'ta vcruntime140.dll aranmaz.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

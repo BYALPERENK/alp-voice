@@ -1,0 +1,54 @@
+<script lang="ts">
+  import { ptt } from '../lib/audio/ptt.svelte'
+  import { room } from '../lib/call/room.svelte'
+  import { settings, settingsMeta } from '../lib/settings.svelte'
+  import { system } from '../lib/system.svelte'
+  import Icon from './Icon.svelte'
+
+  let { version = '' }: { version?: string } = $props()
+  const inRoom = $derived(room.phase === 'in-room')
+  const failed = $derived(room.members.filter((m) => m.link === 'failed').length)
+</script>
+
+<footer class="statusbar">
+  {#if inRoom}
+    <span class="item ok" title="Ses, kişiler arasında doğrudan ve şifreli (DTLS-SRTP) akıyor; arada sunucu yok">
+      <Icon name="lock" size={12} stroke={2} /> uçtan uca şifreli · doğrudan bağlantı
+    </span>
+    {#if failed > 0}<span class="item bad">{failed} kişiyle bağlantı yok</span>{/if}
+    {#if system.locked}<span class="item">Ekran kilitli · mikrofon kapalı</span>{/if}
+  {:else}
+    <span class="item">Görüşme yok</span>
+  {/if}
+  <span class="item">
+    {#if settings.mode === 'ptt'}
+      Bas-konuş: {settings.ptt.name}{#if ptt.lost}<span class="bad"> · takip kesildi</span>{/if}
+    {:else if settings.mode === 'vad'}
+      Ses algılama
+    {:else}
+      Açık mikrofon
+    {/if}
+  </span>
+  {#if !system.online}<span class="item bad"><Icon name="wifi-off" size={12} stroke={2} /> Ağ bağlantısı yok</span>{/if}
+  {#if !settingsMeta.persistent}<span class="item bad">Ayarlar kaydedilemiyor</span>{/if}
+  {#if version}<span class="item right">v{version}</span>{/if}
+</footer>
+
+<style>
+  .statusbar {
+    height: 26px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 12px;
+    font-size: 11px;
+    color: var(--ink-4);
+    background: var(--bg-0);
+    border-top: 1px solid var(--line);
+  }
+  .item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .item.ok { color: var(--ink-3); }
+  .bad { color: var(--yellow); }
+  .right { margin-left: auto; }
+</style>

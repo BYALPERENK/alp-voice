@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-system-state"
+description = "Enables the system_state command without any pre-configured scope."
+commands.allow = ["system_state"]
+
+[[permission]]
+identifier = "deny-system-state"
+description = "Denies the system_state command without any pre-configured scope."
+commands.deny = ["system_state"]

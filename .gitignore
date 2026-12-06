@@ -1,0 +1,30 @@
+# Node
+node_modules
+dist
+*.log
+*.local
+
+# Uçtan uca test çıktıları
+/test-results/
+/playwright-report/
+
+# Rust / Tauri
+/src-tauri/target/
+/src-tauri/gen/schemas
+
+# Uygulamanın exe yanında oluşturduğu veri klasörü (geliştirmede de oluşabilir)
+alp-voice-data/
+
+# Editör
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.sw?
+
+# Elle hazırlanan test paketleri (exe/zip sürüm olarak yayımlanır, depoya girmez)
+/test-paket/
+*.zip
+
+# Yerel araç ayarları
+/.claude/
