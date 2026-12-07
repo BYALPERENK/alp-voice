@@ -250,7 +250,8 @@ const text = render([
 ])
 
 if (process.argv.includes('--check')) {
-  const cur = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : ''
+  // Satır sonu farkı (Windows'ta CRLF'ye çevrilmiş çekim) içerik farkı sayılmaz.
+  const cur = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n') : ''
   if (cur !== text) {
     console.error('THIRD-PARTY-NOTICES.txt is out of date: run `node scripts/notices.mjs`.')
     process.exit(1)

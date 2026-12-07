@@ -1,0 +1,7 @@
+# Üretilen lisans dosyası her makinede aynı baytlarla çekilsin (Windows'ta CRLF'ye çevrilmesin);
+# scripts/notices.mjs --check bu dosyayı birebir karşılaştırır.
+THIRD-PARTY-NOTICES.txt text eol=lf
+# İkili dosyalar
+*.wav binary
+*.png binary
+*.ico binary
