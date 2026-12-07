@@ -42,5 +42,5 @@
   .group { display: flex; flex-direction: column; gap: 9px; }
   .group.grow { flex: 1; min-height: 240px; }
   .row { display: flex; align-items: center; gap: 12px; }
-  .notices { flex: 1; min-height: 260px; max-height: 60vh; margin: 0; padding: 10px 12px; overflow: auto; white-space: pre; background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--radius); font-size: 11.5px; color: var(--ink-2); user-select: text; cursor: text; }
+  .notices { flex: 1; min-height: 260px; max-height: 60vh; margin: 0; padding: 10px 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--radius); font-size: 11.5px; color: var(--ink-2); user-select: text; cursor: text; }
 </style>

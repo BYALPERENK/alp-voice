@@ -175,6 +175,31 @@ async function webPackages() {
 
 // ---------- output ----------
 const label = (p) => `${p.name}${p.version ? ' ' + p.version : ''}`
+/** Every line of the file fits in this many characters (only line breaks change, never words). */
+const WIDTH = 80
+
+/**
+ * Wraps a long line at spaces. Continuation lines keep the line's indentation, and under a list item
+ * ("- ", "* ", "1. ", "(a) ") they line up with the item's text. A single word longer than the width
+ * (a long URL) stays whole on its own line.
+ */
+function wrap(line) {
+  line = line.replace(/\t/g, '    ').replace(/\s+$/, '')
+  if (line.length <= WIDTH) return [line]
+  const head = /^\s*(?:[-*•]\s+|\d+[.)]\s+|\([a-z0-9]+\)\s+)?/i.exec(line)?.[0] ?? ''
+  const hang = head.length <= WIDTH / 3 ? ' '.repeat(head.length) : (/^\s*/.exec(line)?.[0] ?? '')
+  const lines = []
+  let cur = head
+  for (const word of line.slice(head.length).split(/ +/).filter(Boolean)) {
+    const base = lines.length === 0 ? head : hang
+    if (cur.length > base.length && cur.length + 1 + word.length > WIDTH) {
+      lines.push(cur)
+      cur = hang + word
+    } else cur += (cur.length > base.length ? ' ' : '') + word
+  }
+  lines.push(cur)
+  return lines
+}
 
 function render(groups) {
   const all = groups.flatMap((g) => g.items)
@@ -193,7 +218,7 @@ function render(groups) {
   for (const g of groups) {
     out.push(`== ${g.title} (${g.items.length}) ==`, '')
     for (const p of g.items) {
-      out.push(`  ${label(p)}  [${p.license}${p.chosen ? ' -> ' + p.chosen : ''}]  ${p.url}`)
+      out.push(`  ${label(p)}  [${p.license}${p.chosen ? ' -> ' + p.chosen : ''}]`, `      ${p.url}`)
       if (p.source) out.push(`      source code: ${p.source}`)
     }
     out.push('')
@@ -209,7 +234,10 @@ function render(groups) {
     byText.set(text, list)
   }
   for (const [text, names] of byText) out.push('-'.repeat(72), ...names.map((n) => `  ${n}`), '-'.repeat(72), '', text, '')
-  return out.join('\n')
+  return out
+    .flatMap((l) => l.split('\n'))
+    .flatMap(wrap)
+    .join('\n')
 }
 
 const byName = (a, b) => a.name.localeCompare(b.name, 'en') || a.version.localeCompare(b.version, 'en')
