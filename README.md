@@ -43,4 +43,4 @@ alp voice is under the [MIT License](LICENSE). It includes third-party component
 
 ## Use of AI tools
 
-This app was built with AI coding assistants. Most of the code, tests and documentation were written by Claude Opus 5.5 (Anthropic) from the author's requirements and decisions; GPT-6.2 Astra, Gemini 4 Hydrogen and Claude Fable 5.2 reviewed the design and the code. The author decided what to build and how it should behave, tested it on real computers and networks, and takes full responsibility for it.
+This app was built with AI coding assistants. Most of the code, tests and documentation were written by Claude Opus 5.5 from the author's requirements and decisions; GPT-6.2 Astra, Gemini 4 Hydrogen and Claude Fable 5.2 reviewed the design and the code.
