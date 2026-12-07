@@ -36,6 +36,18 @@ Denenecekler
   açılır, susunca kapanır. Turuncu çizgiyi sürükleyerek eşiği ayarla; yeşil
   çubuk sesin. Kelime başı/sonu kesiliyor mu, oyun sesi mikrofonu açıyor mu?
 
+0.2.1'de değişenler
+-------------------
+- Arayüz cilası: dar pencerede davet paneli odanın üstüne açılır, bildirim
+  ve düğme hizaları düzeldi, ayarlar ortalandı, klavyeyle gezinme iyileşti.
+- Bas-konuş tuş adları Türkçe (ör. "Boşluk", "Sol Shift"). Tuş seçerken başka
+  sekmeye geçilirse seçim iptal olur.
+- Odadan ayrılma penceresi Esc ile kapanır.
+- Odadayken takma ad değiştirilemez (diğerleri eski adı görmeye devam ediyordu).
+- Katılanın kenar çubuğunda "Sahibi: <ad>" yazar.
+- Ayarlar -> Hakkında: sürüm ve açık kaynak lisansları. Zip'te LICENSE ve
+  THIRD-PARTY-NOTICES.txt da var.
+
 0.2.0'da değişenler
 -------------------
 - Ses kalitesi aşaması tamamlandı. Ses kodlama (Opus) ayarları ölçülüp
