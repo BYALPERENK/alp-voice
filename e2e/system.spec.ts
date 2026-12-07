@@ -55,7 +55,7 @@ test('üye uykuya geçerse hemen ayrılır; host bunu beklemeden görür', async
   const a = await until(alp, (s) => s.members.length === 0, 'Mert listeden çıktı', 5_000)
   expect(Date.now() - t0).toBeLessThan(5_000)
   expect(a.infos.some((i) => i.text === 'Mert odadan ayrıldı.')).toBe(true)
-  await expect(mert.page.getByText('Bilgisayar uyku moduna geçtiği için görüşmeden çıkıldı.')).toBeVisible()
+  await expect(mert.page.getByText('Bilgisayar uyku moduna geçtiği için odadan çıkıldı.')).toBeVisible()
 })
 
 test('host uykuya geçerse oda herkes için hemen kapanır', async ({ browser }) => {
@@ -90,7 +90,7 @@ test('oda içi bildirimler: katılma ve ayrılma diğerlerine gösterilir', asyn
   await expect(mert.page.getByText('Deniz odaya katıldı.')).toBeVisible()
 
   await deniz.page.getByRole('button', { name: 'Ayrıl' }).click()
-  await until(mert, (s) => s.infos.some((i) => i.text === 'Deniz odadan çıktı.'), 'Mert: Deniz çıktı', 10_000)
+  await until(mert, (s) => s.infos.some((i) => i.text === 'Deniz odadan ayrıldı.'), 'Mert: Deniz ayrıldı', 10_000)
   await until(alp, (s) => s.infos.some((i) => i.text === 'Deniz odadan ayrıldı.'), 'host: Deniz ayrıldı', 10_000)
 })
 
@@ -153,4 +153,37 @@ test('Hakkında: açık kaynak lisansları uygulamanın içinden okunabilir', as
   for (const part of ['GTCRN', 'WebView2LoaderStatic.lib', 'tauri ', 'svelte ', 'Permission is hereby granted']) await expect(notices).toContainText(part)
   await alp.page.getByRole('button', { name: 'Lisansları gizle' }).click()
   await expect(notices).toHaveCount(0)
+})
+
+test('arayüz: ayrılma penceresi Esc ile kapanır, tuş yakalama sekme değişince biter, odadayken ad değiştirilemez', async ({ browser }) => {
+  const alp = await newUser(browser, 'Alp')
+  const mert = await newUser(browser, 'Mert')
+  users = [alp, mert]
+  await createRoom(alp)
+  await addToRoom(alp, mert, 2)
+
+  // Ayrılma penceresi: odak içeride, Esc kapatır, oda sürer.
+  await alp.page.getByRole('button', { name: 'Ayrıl' }).click()
+  const dialog = alp.page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('radio')).toBeFocused()
+  await alp.page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect((await snap(alp)).phase).toBe('in-room')
+
+  // Bas-konuş tuşu yakalanırken sekme değişirse yakalama biter; başka sekmede yazılan harf tuş olmaz.
+  await mert.page.getByRole('button', { name: /Ayarlar/ }).first().click()
+  await mert.page.getByRole('tab', { name: 'Konuşma' }).click()
+  await mert.page.getByRole('button', { name: /Bas-konuş/ }).first().click()
+  const before = (await mert.page.locator('.key').textContent())?.trim()
+  await mert.page.getByRole('button', { name: 'Değiştir' }).click()
+  await mert.page.getByRole('tab', { name: 'Profil' }).click()
+  await mert.page.keyboard.press('x')
+  await mert.page.getByRole('tab', { name: 'Konuşma' }).click()
+  await expect(mert.page.locator('.key')).toHaveText(before!)
+
+  // Odadayken takma ad kilitli.
+  await mert.page.getByRole('tab', { name: 'Profil' }).click()
+  await expect(mert.page.getByLabel('Takma adın')).toBeDisabled()
+  await expect(mert.page.getByText('Odadayken değiştirilemez')).toBeVisible()
 })

@@ -101,21 +101,21 @@
 <section class="group">
   <h2>Gürültü bastırma</h2>
   <div class="cards">
-    <button class="card" class:active={settings.noise === 'off'} onclick={() => pick('off')}>
+    <button class="card" class:active={settings.noise === 'off'} aria-pressed={settings.noise === 'off'} onclick={() => pick('off')}>
       <b>Kapalı</b>
       <span class="muted small">Ses olduğu gibi gider.</span>
     </button>
-    <button class="card" class:active={settings.noise === 'webrtc'} onclick={() => pick('webrtc')}>
+    <button class="card" class:active={settings.noise === 'webrtc'} aria-pressed={settings.noise === 'webrtc'} onclick={() => pick('webrtc')}>
       <b>Standart</b>
       <span class="muted small">Hafif, gecikmesiz.</span>
     </button>
-    <button class="card" class:active={settings.noise === 'ai'} onclick={() => pick('ai')}>
+    <button class="card" class:active={settings.noise === 'ai'} aria-pressed={settings.noise === 'ai'} onclick={() => pick('ai')}>
       <b><Icon name="sparkles" size={15} />Yapay zekâ <span class="pill">{AI_DELAY}</span></b>
       <span class="muted small">Klavye, fan sesini siler.</span>
     </button>
   </div>
   <p class="muted small note">
-    Senin mikrofonuna uygulanır: karşı taraf seni temiz duyar. Başkalarının sesindeki gürültü onların kendi ayarına bağlıdır.
+    Senin mikrofonuna uygulanır: odadakiler seni temiz duyar. Başkalarının sesindeki gürültü onların kendi ayarına bağlıdır.
   </p>
 
   {#if fellBack}
@@ -125,7 +125,7 @@
   {#if step === 'closed'}
     <div class="row">
       {#if inCall}
-        <span class="muted small"><Icon name="headphones" size={14} /> Dinleme testi görüşme dışında yapılabilir (örnekler karşı tarafa duyulabilir).</span>
+        <span class="muted small inline"><Icon name="headphones" size={14} /> Dinleme testi odada değilken yapılabilir (örnekler odadakilere duyulabilir).</span>
       {:else}
         <button class="btn" onclick={() => (step = 'idle')}><Icon name="headphones" size={16} />Dinleme testi</button>
         <span class="muted small">{TEST_SECONDS} sn konuş, seçenekleri karşılaştır.</span>
@@ -168,7 +168,7 @@
           {/each}
         </div>
         {#if step === 'chosen'}
-          <p class="muted small">Seçtiğin kullanılmaya başladı{room.phase === 'in-room' ? ' (görüşmede de)' : ''}. Adlar artık görünüyor.</p>
+          <p class="muted small">Seçtiğin kullanılmaya başladı{room.phase === 'in-room' ? ' (odada da)' : ''}. Adlar artık görünüyor.</p>
         {:else}
           <p class="muted small">Hepsini dinle, en iyi duyulanı seç. Adlar seçimden sonra görünür.</p>
         {/if}
@@ -190,7 +190,9 @@
   .card.active { border-color: var(--blue); background: #172a47; color: var(--ink); }
   .card b { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); }
   .note { max-width: 620px; }
-  .pill { font-size: 11px; font-weight: 500; border-radius: 6px; padding: 1px 6px; background: var(--yellow-bg); color: var(--yellow); }
+  .pill { font-size: 11px; font-weight: 500; border-radius: 6px; padding: 1px 6px; background: var(--yellow-bg); color: var(--yellow); white-space: nowrap; flex: none; }
+  .card b { flex-wrap: wrap; }
+  .inline { display: inline-flex; align-items: center; gap: 6px; }
   .test { display: flex; flex-direction: column; gap: 10px; max-width: 620px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--line-2); background: var(--bg-2); }
   .test b { font-weight: 600; }
   .btn.small { height: 28px; padding: 0 10px; font-size: 12px; }

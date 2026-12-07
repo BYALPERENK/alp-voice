@@ -25,6 +25,17 @@
     { id: 'about', label: 'Hakkında' },
   ]
 
+  /** Sekmeler arasında ok tuşlarıyla gezinme (WAI-ARIA sekme deseni) */
+  function tabKey(e: KeyboardEvent) {
+    const i = TABS.findIndex((t) => t.id === ui.settingsTab)
+    const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : null
+    if (next === null) return
+    e.preventDefault()
+    const t = TABS[(next + TABS.length) % TABS.length]
+    ui.settingsTab = t.id
+    document.getElementById(`tab-${t.id}`)?.focus()
+  }
+
   // ---------- mikrofon testi ----------
   let testing = $state(false)
   let level = $state(0)
@@ -66,6 +77,10 @@
 
   $effect(() => {
     if (ui.settingsTab !== 'audio') stopTest()
+  })
+  // Tuş yakalama yalnızca Konuşma sekmesinde: başka sekmede yazılan harf bas-konuş tuşu olmasın.
+  $effect(() => {
+    if (ui.settingsTab !== 'talk') capturing = false
   })
   onDestroy(stopTest)
 
@@ -123,8 +138,12 @@
 
   // ---------- profil ----------
   let nickDraft = $state(settings.nick)
+  let nickError = $state(false)
+  /** Odadayken ad değiştirilemez: diğerleri katılırken bildirilen adı görür, değişiklik onlara yansımaz. */
+  const nickLocked = $derived(room.phase === 'in-room' || room.phase === 'joining')
   function commitNick() {
     const n = sanitizeNick(nickDraft)
+    nickError = !n
     nickDraft = n || settings.nick
     if (n && n !== settings.nick) {
       settings.nick = n
@@ -134,9 +153,13 @@
 
   let copied = $state(false)
   async function copyLog() {
-    await navigator.clipboard.writeText(logText())
-    copied = true
-    setTimeout(() => (copied = false), 1600)
+    try {
+      await navigator.clipboard.writeText(logText())
+      copied = true
+      setTimeout(() => (copied = false), 1600)
+    } catch (e) {
+      log(`Günlük kopyalanamadı: ${errText(e)}`, 'error')
+    }
   }
 </script>
 
@@ -147,16 +170,26 @@
     <h1>Ayarlar</h1>
     <div class="tabs" role="tablist">
       {#each TABS as t (t.id)}
-        <button role="tab" class="tab" class:active={ui.settingsTab === t.id} aria-selected={ui.settingsTab === t.id} onclick={() => (ui.settingsTab = t.id)}>{t.label}</button>
+        <button
+          role="tab"
+          id="tab-{t.id}"
+          class="tab"
+          class:active={ui.settingsTab === t.id}
+          aria-selected={ui.settingsTab === t.id}
+          aria-controls="settings-panel"
+          tabindex={ui.settingsTab === t.id ? 0 : -1}
+          onclick={() => (ui.settingsTab = t.id)}
+          onkeydown={tabKey}>{t.label}</button
+        >
       {/each}
     </div>
   </div>
 
-  <div class="content">
+  <div class="content" role="tabpanel" id="settings-panel" aria-labelledby="tab-{ui.settingsTab}">
     {#if ui.settingsTab === 'audio'}
       <section class="group">
         <h2>Mikrofon</h2>
-        <select class="select" value={settings.input.id} onchange={(e) => onInput(e.currentTarget.value)}>
+        <select class="select" aria-label="Mikrofon" value={settings.input.id} onchange={(e) => onInput(e.currentTarget.value)}>
           {#if devices.inputMissing}<option value={settings.input.id}>{settings.input.label || 'Kayıtlı mikrofon'} (takılı değil)</option>{/if}
           {#if devices.inputs.length === 0}<option value="default">Varsayılan</option>{/if}
           {#each devices.inputs as d (d.deviceId)}<option value={d.deviceId}>{deviceLabel(devices.inputs, d.deviceId)}</option>{/each}
@@ -175,7 +208,7 @@
 
       <section class="group">
         <h2>Hoparlör / kulaklık</h2>
-        <select class="select" value={settings.output.id} onchange={(e) => onOutput(e.currentTarget.value)}>
+        <select class="select" aria-label="Hoparlör / kulaklık" value={settings.output.id} onchange={(e) => onOutput(e.currentTarget.value)}>
           {#if devices.outputMissing}<option value={settings.output.id}>{settings.output.label || 'Kayıtlı cihaz'} (takılı değil)</option>{/if}
           {#if devices.outputs.length === 0}<option value="default">Varsayılan</option>{/if}
           {#each devices.outputs as d (d.deviceId)}<option value={d.deviceId}>{deviceLabel(devices.outputs, d.deviceId)}</option>{/each}
@@ -195,21 +228,21 @@
             <option value="webaudio">Web Audio — yankı testi için</option>
           </select>
         </label>
-        <p class="muted small">Değişiklik bir sonraki görüşmede geçerli olur.</p>
+        <p class="muted small">Değişiklik bir sonraki odada geçerli olur.</p>
       </section>
     {:else if ui.settingsTab === 'talk'}
       <section class="group">
         <h2>Konuşma modu</h2>
         <div class="modes">
-          <button class="mode" class:active={settings.mode === 'open'} onclick={() => { settings.mode = 'open'; saveSettingsSoon() }}>
+          <button class="mode" class:active={settings.mode === 'open'} aria-pressed={settings.mode === 'open'} onclick={() => { settings.mode = 'open'; saveSettingsSoon() }}>
             <Icon name="microphone" size={20} />
             <span><b>Açık mikrofon</b><br /><span class="muted small">Konuştuğun her şey iletilir.</span></span>
           </button>
-          <button class="mode" class:active={settings.mode === 'vad'} onclick={() => { settings.mode = 'vad'; saveSettingsSoon() }}>
+          <button class="mode" class:active={settings.mode === 'vad'} aria-pressed={settings.mode === 'vad'} onclick={() => { settings.mode = 'vad'; saveSettingsSoon() }}>
             <Icon name="wave-sine" size={20} />
             <span><b>Ses algılama</b><br /><span class="muted small">Konuşunca açılır.</span></span>
           </button>
-          <button class="mode" class:active={settings.mode === 'ptt'} onclick={() => { settings.mode = 'ptt'; saveSettingsSoon() }}>
+          <button class="mode" class:active={settings.mode === 'ptt'} aria-pressed={settings.mode === 'ptt'} onclick={() => { settings.mode = 'ptt'; saveSettingsSoon() }}>
             <Icon name="keyboard" size={20} />
             <span><b>Bas-konuş</b><br /><span class="muted small">Yalnızca tuşa basılıyken iletilir.</span></span>
           </button>
@@ -225,7 +258,7 @@
           <h2>Bas-konuş tuşu</h2>
           <div class="row">
             <div class="key">{settings.ptt.name}</div>
-            <button class="btn" class:capturing onclick={() => (capturing = !capturing)}>
+            <button class="btn" class:capturing onclick={() => (capturing = !capturing)} onblur={() => (capturing = false)} aria-pressed={capturing}>
               {capturing ? 'Bir tuşa ya da fare yan tuşuna bas… (Esc: vazgeç)' : 'Değiştir'}
             </button>
           </div>
@@ -234,9 +267,11 @@
       {/if}
     {:else if ui.settingsTab === 'profile'}
       <section class="group">
-        <h2>Takma ad</h2>
-        <input class="input narrow" maxlength="32" bind:value={nickDraft} onblur={commitNick} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-        <p class="muted small">Görüşmede karşı tarafın gördüğü ad. Hesap yok; bu ad yalnızca bu bilgisayarda saklanır.</p>
+        <h2><label for="nick">Takma adın</label></h2>
+        <input id="nick" class="input narrow" class:invalid={nickError} maxlength="32" bind:value={nickDraft} disabled={nickLocked} onblur={commitNick} oninput={() => (nickError = false)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        {#if nickError}<p class="small err">Takma ad boş olamaz; önceki ad korundu.</p>{/if}
+        {#if nickLocked}<p class="small warn">Odadayken değiştirilemez; odadan çıkınca değiştirebilirsin.</p>{/if}
+        <p class="muted small">Odadaki diğer kişilerin gördüğü ad. Hesap yok; bu ad yalnızca bu bilgisayarda saklanır.</p>
       </section>
     {:else if ui.settingsTab === 'about'}
       <About {info} />
@@ -252,6 +287,8 @@
             <dt>Veri klasörü</dt><dd class="mono selectable">{info.dataDir}</dd>
             {#if info.temporary}<dt></dt><dd class="warn">Exe'nin klasörüne yazılamıyor; ayarlar kaydedilmiyor.</dd>{/if}
           </dl>
+        {:else}
+          <p class="muted small">Uygulama bilgisi alınamadı.</p>
         {/if}
       </section>
       <section class="group grow">
@@ -277,7 +314,9 @@
   .tab { border: 0; background: transparent; color: var(--ink-3); padding: 8px 12px 10px; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color var(--dur), border-color var(--dur); }
   .tab:hover { color: var(--ink); }
   .tab.active { color: var(--ink); border-bottom-color: var(--blue); }
-  .content { flex: 1; overflow-y: auto; padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 22px; max-width: 760px; }
+  .content { flex: 1; overflow-y: auto; padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 22px; }
+  /* Ana sayfa ve katılma ekranı gibi ortalanmış sütun (geniş pencerede ekranlar arası zıplama olmasın) */
+  .content > :global(*), .head > * { width: 100%; max-width: 696px; margin-inline: auto; }
   .group { display: flex; flex-direction: column; gap: 9px; }
   .group.grow { flex: 1; min-height: 240px; }
   .row { display: flex; align-items: center; gap: 12px; }
@@ -296,6 +335,8 @@
   dt { color: var(--ink-3); }
   dd { margin: 0; word-break: break-all; }
   .warn { color: var(--yellow); }
+  .err { color: var(--red); }
+  .invalid { border-color: var(--red) !important; }
   .log { list-style: none; margin: 0; padding: 8px 10px; flex: 1; min-height: 200px; overflow-y: auto; background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--radius); font-size: 11.5px; user-select: text; cursor: text; }
   .log li { padding: 2px 0; color: var(--ink-2); }
   .log li.warn { color: var(--yellow); }

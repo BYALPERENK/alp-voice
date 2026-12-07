@@ -19,7 +19,7 @@
 </script>
 
 <div class="codebox">
-  <textarea class="textarea" readonly rows="4" value={code} onfocus={(e) => e.currentTarget.select()}></textarea>
+  <textarea class="textarea" readonly rows="4" value={code} aria-label="Gönderilecek kod" onfocus={(e) => e.currentTarget.select()}></textarea>
   <div class="row">
     <span class="muted small">{code.length.toLocaleString('tr-TR')} karakter</span>
     <button class="btn primary" onclick={copy}>

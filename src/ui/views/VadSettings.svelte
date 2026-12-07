@@ -77,7 +77,7 @@
 <section class="group">
   <h2>Hassasiyet</h2>
   <div class="row between small">
-    <span class="muted">Turuncu çizginin sağındaki ses iletilir; yeşil çubuk şu anki sesin.</span>
+    <span class="muted">Turuncu çizginin sağındaki ses iletilir. Çubuk şu anki sesin; iletilirken yeşil olur.</span>
     <span class="pill" class:on={vadMeter.open}>{vadMeter.open ? 'konuşuyor' : 'sessiz'}</span>
   </div>
   <div class="track" aria-hidden="true">

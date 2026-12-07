@@ -7,15 +7,16 @@
   import { openSettings, ui } from './ui.svelte'
 
   const inRoom = $derived(room.phase === 'in-room')
-  const label = $derived(inRoom ? (room.isHost ? 'Odam' : `${room.members.find((m) => m.id === room.hostId)?.nick ?? 'Oda'} odası`) : room.phase === 'joining' ? 'Katılınıyor' : 'Ana sayfa')
+  const hostNick = $derived(room.members.find((m) => m.id === room.hostId)?.nick ?? '')
+  const label = $derived(inRoom ? (room.isHost ? 'Odam' : hostNick ? `Sahibi: ${hostNick}` : 'Oda') : room.phase === 'joining' ? 'Katılınıyor' : 'Ana sayfa')
 </script>
 
 <nav class="sidebar">
   <div class="group">
     <div class="label">ODA</div>
     <button class="nav-item" class:active={ui.view === 'main'} onclick={() => (ui.view = 'main')}>
-      <Icon name={inRoom ? 'headphones' : 'home'} />
-      <span class="grow ellipsis">{label}</span>
+      <Icon name={inRoom ? 'headphones' : room.phase === 'joining' ? 'login-2' : 'home'} />
+      <span class="grow ellipsis" title={label}>{label}</span>
       {#if inRoom}<span class="count">{1 + room.members.length}/{MAX_ROOM_SIZE}</span>{:else if room.phase === 'joining'}<span class="spinner"></span>{/if}
     </button>
   </div>

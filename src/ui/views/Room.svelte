@@ -31,7 +31,7 @@
   <div class="main">
     <div class="head">
       <div>
-        <h1>{room.members.length === 0 ? 'Oda' : room.members.length === 1 ? 'Görüşme' : 'Oda'}</h1>
+        <h1>Oda</h1>
         <p class="muted small">{count}/{MAX_ROOM_SIZE} kişi · {hhmmss(clock.now - room.startedAt)}</p>
       </div>
       {#if room.isHost && !showPanel && canInvite()}
@@ -40,7 +40,7 @@
     </div>
 
     {#if !system.online}
-      <div class="banner error"><Icon name="wifi-off" size={16} />Ağ bağlantın yok. Bağlantı kısa sürede geri gelirse görüşme kaldığı yerden sürer.</div>
+      <div class="banner error"><Icon name="wifi-off" size={16} />Ağ bağlantın yok. Bağlantı kısa sürede geri gelirse oda kaldığı yerden sürer.</div>
     {/if}
     {#if room.hostReconnectUntil > 0}
       <div class="banner warn">
@@ -49,7 +49,7 @@
       </div>
     {/if}
     {#each room.infos as info (info.id)}
-      <div class="banner info">
+      <div class="banner info" role="status">
         <Icon name="info-circle" size={16} />
         <span class="grow">{info.text}</span>
         <button class="btn ghost sm" onclick={() => dismissInfo(info.id)} aria-label="Bildirimi kapat"><Icon name="x" size={14} /></button>
@@ -93,8 +93,10 @@
             <span class="you">sen</span>
           </div>
           <div class="meta">
-            {#if room.deafened}
-              <Icon name="headphones-off" size={13} /> sağırlaştırıldı
+            {#if system.locked}
+              <Icon name="lock" size={13} /> ekran kilitli · mikrofon kapalı
+            {:else if room.deafened}
+              <Icon name="headphones-off" size={13} /> sağırlaştırdın
             {:else if room.muted}
               <Icon name="microphone-off" size={13} /> mikrofon kapalı
             {:else if settings.mode === 'ptt'}
@@ -115,16 +117,16 @@
       {#if room.members.length === 0}
         <div class="empty">
           <Icon name="user-plus" size={22} />
-          <p>{room.isHost ? 'Henüz kimse yok. Davet kodunu gönder; karşı taraf cevap kodunu gönderince odaya katılır.' : 'Oda sahibi bekleniyor…'}</p>
+          <p>{room.isHost ? 'Henüz kimse yok. Davet kodunu gönder; davet ettiğin kişi cevap kodunu gönderince odaya katılır.' : 'Oda sahibi bekleniyor…'}</p>
         </div>
       {/if}
     </div>
 
     <div class="bar">
-      <button class="icon-btn" class:off={room.muted} onclick={toggleMute} title={room.muted ? 'Mikrofonu aç (Ctrl+M)' : 'Mikrofonu kapat (Ctrl+M)'} aria-label="Mikrofon">
+      <button class="icon-btn" class:off={room.muted} onclick={toggleMute} title={room.muted ? 'Mikrofonu aç (Ctrl+M)' : 'Mikrofonu kapat (Ctrl+M)'} aria-label="Mikrofon" aria-pressed={!room.muted}>
         <Icon name={room.muted ? 'microphone-off' : 'microphone'} size={20} />
       </button>
-      <button class="icon-btn" class:off={room.deafened} onclick={toggleDeafen} title={room.deafened ? 'Sesi aç (Ctrl+D)' : 'Sağırlaştır (Ctrl+D)'} aria-label="Sağırlaştır">
+      <button class="icon-btn" class:off={room.deafened} onclick={toggleDeafen} title={room.deafened ? 'Sesi aç (Ctrl+D)' : 'Sağırlaştır (Ctrl+D)'} aria-label="Sağırlaştır" aria-pressed={room.deafened}>
         <Icon name={room.deafened ? 'headphones-off' : 'headphones'} size={20} />
       </button>
       <button class="icon-btn" onclick={() => openSettings('audio')} title="Ses ayarları" aria-label="Ses ayarları">
@@ -149,7 +151,7 @@
   .room { position: relative; height: 100%; display: flex; min-height: 0; }
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 22px 26px 18px; gap: 14px; }
   .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-  .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; align-content: start; overflow-y: auto; min-height: 0; }
+  .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; align-content: start; overflow-y: auto; min-height: 0; }
   .me { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: var(--radius-lg); background: var(--bg-2); border: 1px solid var(--line); transition: border-color var(--dur), box-shadow var(--dur); min-width: 0; }
   .me.speaking { border-color: var(--green); box-shadow: 0 0 0 1px var(--green) inset; }
   .me.speaking .avatar { box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 4px var(--green); }

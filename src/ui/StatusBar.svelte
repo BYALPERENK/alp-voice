@@ -8,17 +8,18 @@
   let { version = '' }: { version?: string } = $props()
   const inRoom = $derived(room.phase === 'in-room')
   const failed = $derived(room.members.filter((m) => m.link === 'failed').length)
+  const linked = $derived(room.members.some((m) => m.link === 'connected'))
 </script>
 
 <footer class="statusbar">
   {#if inRoom}
     <span class="item ok" title="Ses, kişiler arasında doğrudan ve şifreli (DTLS-SRTP) akıyor; arada sunucu yok">
-      <Icon name="lock" size={12} stroke={2} /> uçtan uca şifreli · doğrudan bağlantı
+      <Icon name="lock" size={12} stroke={2} /> Uçtan uca şifreli{linked ? ' · doğrudan bağlantı' : ''}
     </span>
     {#if failed > 0}<span class="item bad">{failed} kişiyle bağlantı yok</span>{/if}
     {#if system.locked}<span class="item">Ekran kilitli · mikrofon kapalı</span>{/if}
   {:else}
-    <span class="item">Görüşme yok</span>
+    <span class="item">Odada değilsin</span>
   {/if}
   <span class="item">
     {#if settings.mode === 'ptt'}
@@ -47,7 +48,8 @@
     background: var(--bg-0);
     border-top: 1px solid var(--line);
   }
-  .item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .statusbar { overflow: hidden; }
+  .item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; min-width: 0; }
   .item.ok { color: var(--ink-3); }
   .bad { color: var(--yellow); }
   .right { margin-left: auto; }

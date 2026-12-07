@@ -13,7 +13,7 @@
   <div class="avatar">{initials(m.nick)}</div>
   <div class="info">
     <div class="name">
-      <span class="nick">{m.nick}</span>
+      <span class="nick" title={m.nick}>{m.nick}</span>
       {#if host}<span class="crown" title="Oda sahibi"><Icon name="crown" size={14} /></span>{/if}
       {#if m.deafened}<span class="st" title="Sağırlaştırdı"><Icon name="headphones-off" size={14} /></span>
       {:else if m.muted}<span class="st" title="Mikrofonu kapalı"><Icon name="microphone-off" size={14} /></span>{/if}
@@ -24,7 +24,7 @@
       {:else if m.link === 'reconnecting'}
         <span class="spinner"></span> yeniden bağlanıyor…
       {:else if m.link === 'failed'}
-        <span class="bad" title="Bu kişiyle doğrudan bağlantı kurulamadı; birbirinizi duymazsınız. Odadaki diğer kişilerle görüşme sürer.">
+        <span class="bad" title="Bu kişiyle doğrudan bağlantı kurulamadı; birbirinizi duymazsınız. Odadaki diğer kişilerle konuşmaya devam edersin.">
           <Icon name="plug-connected-x" size={13} /> {m.everConnected ? 'bağlantı koptu' : 'bağlantı kurulamadı'}
         </span>
       {:else}
@@ -40,18 +40,19 @@
         <span class="num">%{Math.round(m.volume * 100)}</span>
       </label>
     {/if}
-  </div>
-  {#if room.isHost}
-    <div class="actions">
-      {#if confirmKick}
+    {#if room.isHost && confirmKick}
+      <!-- Onay kartın altında: adı ve ses kaydırıcısını daraltmaz -->
+      <div class="confirm">
+        <span>Odadan çıkarılsın mı?</span>
         <button class="btn danger sm" onclick={() => kick(m.id)}>Çıkar</button>
         <button class="btn ghost sm" onclick={() => (confirmKick = false)}>Vazgeç</button>
-      {:else}
-        <button class="kick" title="Odadan çıkar" aria-label="{m.nick} kişisini odadan çıkar" onclick={() => (confirmKick = true)}>
-          <Icon name="x" size={15} />
-        </button>
-      {/if}
-    </div>
+      </div>
+    {/if}
+  </div>
+  {#if room.isHost}
+    <button class="kick" class:on={confirmKick} title="Odadan çıkar" aria-label="{m.nick} kişisini odadan çıkar" aria-expanded={confirmKick} onclick={() => (confirmKick = !confirmKick)}>
+      <Icon name="x" size={15} />
+    </button>
   {/if}
 </div>
 
@@ -79,9 +80,11 @@
   .loss { color: var(--yellow); }
   .vol { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--ink-3); font-size: 11.5px; }
   .vol input { flex: 1; min-width: 0; accent-color: var(--blue); }
-  .actions { display: flex; gap: 4px; }
-  .kick { width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent; color: var(--ink-4); display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity var(--dur), background var(--dur), color var(--dur); }
-  .member:hover .kick, .kick:focus-visible { opacity: 1; }
+  .confirm { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--ink-2); flex-wrap: wrap; }
+  .confirm span { margin-right: auto; }
+  /* Hep görünür (keşfedilsin), soluk; üzerine gelince ya da onay açıkken belirgin */
+  .kick { flex: none; width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent; color: var(--ink-4); display: flex; align-items: center; justify-content: center; opacity: 0.45; transition: opacity var(--dur), background var(--dur), color var(--dur); }
+  .member:hover .kick, .kick:focus-visible, .kick.on { opacity: 1; }
   .kick:hover { background: var(--red-bg); color: var(--red); }
   :global(.btn.sm) { height: 26px; padding: 0 9px; font-size: 12px; }
 </style>

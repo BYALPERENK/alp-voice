@@ -30,7 +30,7 @@
     lastPhase = p
   })
   $effect(() => {
-    if (room.leaveDialog) ui.view = 'main'
+    if (room.leaveDialog && ui.view !== 'main') ui.view = 'main'
   })
 
   function onKey(e: KeyboardEvent) {

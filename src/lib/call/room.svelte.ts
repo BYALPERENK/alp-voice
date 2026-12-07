@@ -755,6 +755,7 @@ export async function submitInviteAnswer(key: string, text: string): Promise<boo
     a = await decodeInvite(text)
   } catch (e) {
     if (!stale(my) && invite(key)) invite(key)!.error = errText(e)
+    log(`Cevap kodu okunamadı: ${errText(e)}${e instanceof InviteError && e.detail ? ` (${e.detail})` : ''}`, 'warn')
     return false
   }
   if (stale(my)) return false
@@ -968,7 +969,7 @@ function applyMembers(list: MemberInfo[], host: number, epoch: number, notify = 
   for (const m of [...room.members]) {
     if (ids.has(m.id)) continue
     // Nedeni (ayrılma ya da kopma) yalnızca host bilir; liste taşımaz.
-    if (notify) announce(`${m.nick} odadan çıktı.`)
+    if (notify) announce(`${m.nick} odadan ayrıldı.`)
     removeMember(m.id)
   }
   for (const info of list) {
@@ -1231,12 +1232,12 @@ export function dismissEnded(): void {
 
 /** Bilgisayar uykuya geçiyor: görüşmeden hemen çık (diğerleri bağlantının kopmasını beklemesin). */
 export function suspendRoom(): Promise<void> {
-  return endForSleep('Bilgisayar uyku moduna geçtiği için görüşmeden çıkıldı.')
+  return endForSleep('Bilgisayar uyku moduna geçtiği için odadan çıkıldı.')
 }
 
 /** Uykudan uyanıldı ama hâlâ görüşmedeyiz (uyku olayı işlenemedi): bağlantılar geçersiz, sonlandır. */
 export function resumeRoom(): Promise<void> {
-  return endForSleep('Bilgisayar uykudan uyandı; bağlantılar koptuğu için görüşme sonlandı.')
+  return endForSleep('Bilgisayar uykudan uyandı; bağlantılar koptuğu için odadan çıkıldı.')
 }
 
 /**
@@ -1310,7 +1311,7 @@ function endRoom(message: string, kind: 'info' | 'error') {
 function fail(e: unknown) {
   const known = e instanceof InviteError || e instanceof SdpError || e instanceof MicError
   const msg = known ? errText(e) : `Beklenmeyen hata: ${errText(e)}`
-  log(`Hata: ${errText(e)}`, 'error')
+  log(`Hata: ${errText(e)}${e instanceof InviteError && e.detail ? ` (${e.detail})` : ''}`, 'error')
   teardown()
   room.phase = 'idle'
   room.error = msg

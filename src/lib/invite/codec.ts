@@ -47,7 +47,7 @@ const MESSAGES: Record<InviteErrorCode, string> = {
   empty: 'Kod boş.',
   'too-large': 'Bu kod desteklenmeyecek kadar büyük.',
   format: 'Kod eksik ya da biçimi bozuk. Tamamını kopyaladığından emin ol.',
-  prefix: 'Bu bir alp-voice kodu değil.',
+  prefix: 'Bu bir alp voice kodu değil.',
   version: 'Bu kod uygulamanın farklı bir sürümüyle üretilmiş. İki taraf da aynı sürümü kullanmalı.',
   checksum: 'Kod kopyalanırken bozulmuş. Tamamını yeniden kopyala.',
   corrupt: 'Kod okunamadı (içerik bozuk).',
@@ -56,9 +56,12 @@ const MESSAGES: Record<InviteErrorCode, string> = {
 
 export class InviteError extends Error {
   readonly code: InviteErrorCode
-  constructor(code: InviteErrorCode, detail?: string) {
-    super(detail ? `${MESSAGES[code]} (${detail})` : MESSAGES[code])
+  /** Teknik ayrıntı (yalnızca günlüğe; kullanıcıya gösterilen metne girmez) */
+  readonly detail: string
+  constructor(code: InviteErrorCode, detail = '') {
+    super(MESSAGES[code])
     this.code = code
+    this.detail = detail
     this.name = 'InviteError'
   }
 }

@@ -125,7 +125,7 @@ test('görüşme sırasında ayarlardan mod değiştirilir: yapay zekâ → kapa
   await alp.page.getByRole('button', { name: /Ayarlar/ }).first().click()
   // Görüşmedeyken dinleme testi yok (örnekler karşı tarafa duyulabilir).
   await expect(alp.page.getByRole('button', { name: 'Dinleme testi' })).toHaveCount(0)
-  await expect(alp.page.getByText('görüşme dışında yapılabilir')).toBeVisible()
+  await expect(alp.page.getByText('odada değilken yapılabilir')).toBeVisible()
 
   await alp.page.getByRole('button', { name: /^Kapalı/ }).click()
   await expect.poll(async () => (await micStats(alp))?.mode, { message: 'kapalı moda geçti', timeout: 10_000 }).toBe('off')

@@ -99,12 +99,60 @@ export function stopPtt(): Promise<void> {
   return queue
 }
 
+/** Harf/rakam dışı tuşların Türkçe adları (`KeyboardEvent.code` → ad) */
+const KEY_NAMES: Record<string, string> = {
+  Space: 'Boşluk',
+  ShiftLeft: 'Sol Shift',
+  ShiftRight: 'Sağ Shift',
+  ControlLeft: 'Sol Ctrl',
+  ControlRight: 'Sağ Ctrl',
+  AltLeft: 'Sol Alt',
+  AltRight: 'Alt Gr',
+  MetaLeft: 'Sol Windows',
+  MetaRight: 'Sağ Windows',
+  ContextMenu: 'Menü',
+  CapsLock: 'Caps Lock',
+  Tab: 'Tab',
+  Enter: 'Enter',
+  Backspace: 'Geri silme',
+  Insert: 'Insert',
+  Delete: 'Delete',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'Page Up',
+  PageDown: 'Page Down',
+  ArrowUp: 'Yukarı ok',
+  ArrowDown: 'Aşağı ok',
+  ArrowLeft: 'Sol ok',
+  ArrowRight: 'Sağ ok',
+  NumLock: 'Num Lock',
+  ScrollLock: 'Scroll Lock',
+  Pause: 'Pause',
+  PrintScreen: 'Print Screen',
+  NumpadAdd: 'Numpad +',
+  NumpadSubtract: 'Numpad −',
+  NumpadMultiply: 'Numpad ×',
+  NumpadDivide: 'Numpad /',
+  NumpadDecimal: 'Numpad ,',
+  NumpadEnter: 'Numpad Enter',
+}
+
+/** Bas-konuş tuşunun arayüzde görünen adı. */
+export function keyName(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
+  if (KEY_NAMES[e.code]) return KEY_NAMES[e.code]
+  const num = /^Numpad(\d)$/.exec(e.code)
+  if (num) return `Numpad ${num[1]}`
+  if (/^F\d{1,2}$/.test(e.code)) return e.code
+  // Görünür tek karakter (harf, rakam, ö, ç, noktalama): klavyede yazanla aynı.
+  if (e.key.length === 1 && e.key.trim()) return e.key.toLocaleUpperCase('tr-TR')
+  return e.code.replace(/^Key|^Digit/, '') || e.key
+}
+
 /** Klavye/fare olayından Windows sanal tuş kodu ve görünen ad. */
 export function keyFromEvent(e: KeyboardEvent): { vk: number; name: string } | null {
   const vk = e.keyCode // Windows'ta keyCode sanal tuş koduyla aynıdır
   if (vk < 0x03 || vk > 0xfe) return null
-  const name = e.key.length === 1 ? e.key.toUpperCase() : e.code.replace(/^Key|^Digit/, '')
-  return { vk, name }
+  return { vk, name: keyName(e) }
 }
 
 export function keyFromMouse(e: MouseEvent): { vk: number; name: string } | null {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_ROOM_SIZE } from '../../lib/call/protocol'
   import { createRoom, dismissEnded, joinWithCode, room } from '../../lib/call/room.svelte'
   import { sanitizeNick } from '../../lib/invite/codec'
   import { saveSettingsSoon, settings } from '../../lib/settings.svelte'
@@ -43,14 +44,14 @@
 <div class="home">
   <div class="head">
     <h1>{settings.nick ? `Merhaba, ${settings.nick}` : 'Hoş geldin'}</h1>
-    <p class="muted">Bir oda kur ya da sana gönderilen davet koduyla katıl. Odada en fazla 8 kişi olabilir.</p>
+    <p class="muted">Bir oda kur ya da sana gönderilen davet koduyla katıl. Odada en fazla {MAX_ROOM_SIZE} kişi olabilir.</p>
   </div>
 
   {#if room.notice}
-    <div class="banner info"><Icon name="info-circle" size={16} /><span class="grow">{room.notice}</span><button class="btn ghost" onclick={dismissEnded}>Tamam</button></div>
+    <div class="banner info" role="status"><Icon name="info-circle" size={16} /><span class="grow">{room.notice}</span><button class="btn ghost" onclick={dismissEnded}>Tamam</button></div>
   {/if}
   {#if room.error}
-    <div class="banner error"><Icon name="alert-triangle" size={16} /><span class="grow">{room.error}</span><button class="btn ghost" onclick={dismissEnded}>Tamam</button></div>
+    <div class="banner error" role="alert"><Icon name="alert-triangle" size={16} /><span class="grow">{room.error}</span><button class="btn ghost" onclick={dismissEnded}>Tamam</button></div>
   {/if}
 
   <label class="field nick">
@@ -84,6 +85,12 @@
 <style>
   .home { max-width: 760px; width: 100%; margin: 0 auto; padding: 36px 32px; display: flex; flex-direction: column; gap: 18px; }
   .head { display: flex; flex-direction: column; gap: 6px; }
+  .head :global(h1) { overflow-wrap: anywhere; }
+  /* Küçük pencerede (520 px yükseklik) daha sıkı: alttaki not kaydırmadan görünsün */
+  @media (max-height: 600px) {
+    .home { padding: 22px 32px; gap: 14px; }
+    .action { min-height: 0; }
+  }
   .nick { max-width: 320px; }
   .invalid { border-color: var(--red) !important; }
   .err { color: var(--red); }
