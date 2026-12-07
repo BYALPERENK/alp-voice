@@ -36,6 +36,17 @@ Denenecekler
   açılır, susunca kapanır. Turuncu çizgiyi sürükleyerek eşiği ayarla; yeşil
   çubuk sesin. Kelime başı/sonu kesiliyor mu, oyun sesi mikrofonu açıyor mu?
 
+0.2.2'de değişenler
+-------------------
+- Odadakilerin kartında, o kişinin gürültü bastırması küçük bir not olarak
+  görünür ("Gürültü bastırma: yapay zekâ / standart / kapalı"). Birinden
+  gürültü geliyorsa açmasını önerebilirsin. İki tarafın da 0.2.2 ya da daha
+  yeni sürüm kullanması gerekir.
+- Odadaki alt çubuktan ayarlar düğmesi kaldırıldı (kenar çubuğunda var).
+- Ses kaydırıcılarında metin imleci yerine el imleci çıkar.
+- Lisans metni düzenli satır uzunluğunda; yatay kaydırma çubuğu ve sağ alttaki
+  beyaz kare kalktı.
+
 0.2.1'de değişenler
 -------------------
 - Arayüz cilası: dar pencerede davet paneli odanın üstüne açılır, bildirim
