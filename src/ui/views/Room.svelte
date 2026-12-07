@@ -154,7 +154,8 @@
   .me.speaking { border-color: var(--green); box-shadow: 0 0 0 1px var(--green) inset; }
   .me.speaking .avatar { box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 4px var(--green); }
   .avatar { width: 42px; height: 42px; border-radius: 50%; background: var(--bg-3); color: var(--blue-soft); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px; flex: none; transition: box-shadow var(--dur); }
-  .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  /* .me içinde: aynı adlı "banner info" bildirimlerini etkilemesin */
+  .me .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .name { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; min-width: 0; }
   .nick { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .crown { display: inline-flex; color: var(--peach); }
