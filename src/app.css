@@ -54,6 +54,8 @@ p { margin: 0; }
 ::-webkit-scrollbar-thumb { background: #22324d; border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: #2d4166; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }
+/* İki çubuğun kesiştiği köşe: boyanmazsa tarayıcı beyaz bırakır */
+::-webkit-scrollbar-corner { background: transparent; }
 
 /* ---------- düğmeler ---------- */
 .btn {
