@@ -28,3 +28,6 @@ alp-voice-data/
 
 # Yerel araç ayarları
 /.claude/
+
+# Sürüm iş akışının paketleme klasörü
+/out/

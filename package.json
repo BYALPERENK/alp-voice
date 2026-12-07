@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.2.0",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

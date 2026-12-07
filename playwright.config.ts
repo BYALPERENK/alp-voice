@@ -9,7 +9,10 @@ export default defineConfig({
   expect: { timeout: 20_000 },
   fullyParallel: false,
   workers: 1,
-  reporter: [['list']],
+  // CI makinesi yavaş ve paylaşımlı: zamanlamaya duyarlı bir test bir kez daha denenir (yerelde denenmez).
+  retries: process.env.CI ? 1 : 0,
+  forbidOnly: !!process.env.CI,
+  reporter: process.env.CI ? [['list'], ['github']] : [['list']],
   use: {
     baseURL: 'http://localhost:1420',
     channel: 'msedge',

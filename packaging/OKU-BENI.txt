@@ -1,0 +1,86 @@
+alp voice — test sürümü ({VERSION}, imzasız)
+=========================================
+
+Kurulum yok. alp-voice.exe'yi BOŞ bir klasöre koy ve çalıştır.
+OneDrive ile eşitlenen klasörler (ör. Masaüstü) yerine C:\alp voice gibi bir klasör daha iyi.
+Ayarlar exe'nin yanındaki "alp-voice-data" klasörüne yazılır; silmek için klasörü silmen yeterli.
+
+İlk açılışta:
+- Windows "Windows bilgisayarınızı korudu" (SmartScreen) diyebilir:
+  "Ek bilgi" → "Yine de çalıştır". Uygulama henüz imzalı değil.
+- Antivirüs (ör. Kaspersky) uyarı verebilir; imzasız yeni exe'lerde olağan.
+- Windows 10/11 gerekir (Microsoft Edge WebView2 Runtime yüklü olmalı; Windows 11'de hazır gelir).
+
+Nasıl görüşülür
+---------------
+1. Herkes takma adını yazar.
+2. Bir kişi "Oda kur" der (oda sahibi).
+3. Oda sahibi "Davet et" ile HER KİŞİ İÇİN AYRI bir davet kodu oluşturur,
+   kodu kopyalayıp o kişiye (WhatsApp, Discord vb.) gönderir.
+   Kod tek kullanımlıktır, 10 dakika geçerlidir.
+4. Davet edilen "Koda katıl" der, kodu yapıştırır, çıkan CEVAP KODUNU
+   oda sahibine geri gönderir. Bu ekran AÇIK KALSIN: oda sahibi kodu
+   geç yapıştırsa da (davet süresi içinde) bağlantı beklenir.
+5. Oda sahibi cevap kodunu davet panelindeki kutuya yapıştırır → bağlanırsınız.
+Odada en fazla 8 kişi olabilir. Sunucu yok; bağlantı doğrudan kurulur.
+
+Denenecekler
+------------
+- Ses kalitesi, ping, mikrofon kapatma / sağırlaştırma, kişi başı ses ayarı
+- Ayarlar: giriş/çıkış cihazı, bas-konuş (PTT) / açık mikrofon
+- 3+ kişiyle grup; oda sahibinin ayrılıp sahipliği devretmesi
+- Görüşmedeyken Win+L (mikrofon kapanmalı), uyku, Wi-Fi'yi kısa süre kapatıp açma
+- Yapay zekâ gürültü bastırma artık varsayılan: klavyeye vururken konuş,
+  karşı taraf klavyeyi duyuyor mu? (Ayarlar → Ses'ten değiştirilebilir)
+- YENİ: Ses algılama (Ayarlar → Konuşma → Ses algılama): konuşunca mikrofon
+  açılır, susunca kapanır. Turuncu çizgiyi sürükleyerek eşiği ayarla; yeşil
+  çubuk sesin. Kelime başı/sonu kesiliyor mu, oyun sesi mikrofonu açıyor mu?
+
+0.2.0'da değişenler
+-------------------
+- Ses kalitesi aşaması tamamlandı. Ses kodlama (Opus) ayarları ölçülüp
+  doğrulandı: konuşma için uygun, değişiklik gerekmedi. Görünür bir fark yok.
+
+0.1.4'te değişenler
+-------------------
+- Gürültü bastırma kartlarının altına not: ayar senin mikrofonuna uygulanır
+  (karşı taraf seni temiz duyar); başkalarının sesindeki gürültü onların
+  kendi ayarına bağlıdır.
+
+0.1.3'te değişenler
+-------------------
+- Gürültü bastırma: dinleme testinde en iyi bulunan yapay zekâ modeli (GTCRN)
+  kaldı ve varsayılan oldu (~50 ms gecikme). Dinleme testi artık üç seçenekli.
+- Ses algılama modu (konuşunca açılan mikrofon), seviye çubuğu üstünde eşik.
+  Kelime başları kesilmesin diye ses 20 ms geciktirilir.
+
+0.1.2'de değişenler
+-------------------
+- Yapay zekâ gürültü bastırma (deneme): RNNoise ve GTCRN. Klavye, fan gibi
+  sesleri siler; sese ~30 ms (RNNoise) / ~50 ms (GTCRN) gecikme ekler.
+  Varsayılan hâlâ "Standart"; Ayarlar → Ses'ten seçilir.
+- Kör dinleme testi (Ayarlar → Ses → Dinleme testi).
+- Mikrofon ayarları (yankı engelleme, otomatik seviye) artık her zaman
+  doğru uygulanıyor.
+
+0.1.1'de değişenler
+-------------------
+- Ev internetinde (Ethernet/Wi-Fi) bağlanamama düzeltildi: katılan taraf,
+  oda sahibi cevap kodunu yapıştırana kadar 15 sn'de vazgeçiyordu.
+- Günlük, bağlantının nerede takıldığını ve hangi yoldan kurulduğunu yazıyor.
+
+Bilinen durumlar
+----------------
+- Görüşme sırasında ağ değişirse (Wi-Fi -> Ethernet, hotspot açıp kapama)
+  bağlantı kopar; tekrar katılmak için oda sahibinden yeni davet iste.
+- Bazı ağlarda (ör. bazı mobil/kurumsal ağlar, simetrik NAT) doğrudan bağlantı
+  kurulamayabilir. Uygulama bunu kod oluştururken uyarır; olursa telefonun
+  hotspot'u gibi farklı bir ağla dene.
+- Görüşme sırasında dinleme testi yapılamaz (örnekler karşı tarafa duyulabilir).
+- Ses algılama başlatılamazsa mikrofon kapalı tutulur ve uyarı çıkar; açık
+  mikrofon ya da bas-konuş seçilebilir.
+
+Sorun olursa
+------------
+Ayarlar (dişli) → Tanılama → "Günlüğü kopyala" ile günlüğü kopyalayıp gönder.
+Günlük diske yazılmaz; uygulamayı kapatmadan önce kopyala.
