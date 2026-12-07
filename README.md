@@ -26,7 +26,7 @@ Get the zip from [Releases](../../releases/latest), unpack it into an empty fold
 
 ## Build from source
 
-Needs Node.js 22+, Rust (stable, MSVC toolchain) and the Visual Studio Build Tools with the C++ workload.
+Needs Node.js 22.12+, Rust (stable, MSVC toolchain) and the Visual Studio Build Tools with the C++ workload.
 
 ```powershell
 npm ci
