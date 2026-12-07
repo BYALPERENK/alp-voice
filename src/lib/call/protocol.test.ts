@@ -28,6 +28,10 @@ describe('kontrol mesajları', () => {
     expect(parseControl('[1]')).toBeNull()
     expect(parseControl(JSON.stringify({ type: 'lock' }))).toBeNull()
     expect(parseControl(JSON.stringify({ type: 'state', muted: 'evet', deafened: false }))).toBeNull()
+    // Gürültü modu isteğe bağlı; tanınmayan değer mesajı bozmaz, yalnızca yok sayılır.
+    expect(parseControl(JSON.stringify({ type: 'state', muted: false, deafened: false, noise: 'ai' }))).toEqual({ type: 'state', muted: false, deafened: false, noise: 'ai' })
+    expect(parseControl(JSON.stringify({ type: 'state', muted: false, deafened: false, noise: 'gelecek' }))).toEqual({ type: 'state', muted: false, deafened: false })
+    expect(parseControl(JSON.stringify({ type: 'state', muted: false, deafened: false, noise: 3 }))).toEqual({ type: 'state', muted: false, deafened: false })
     expect(parseControl(JSON.stringify({ type: 'kick', id: 0, epoch: 1 }))).toBeNull()
     expect(parseControl(JSON.stringify({ type: 'kick', id: 1.5, epoch: 1 }))).toBeNull()
     expect(parseControl(JSON.stringify({ type: 'signal', to: 2, from: 0, kind: 'offer', sdp: '<x>', att: '0a1b2c3d' }))).toBeNull()

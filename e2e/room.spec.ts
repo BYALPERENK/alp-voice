@@ -208,3 +208,28 @@ test('8 kişilik dolu oda: tam mesh, 9. kişi için davet açılamaz', async ({ 
   await expect(host.getByRole('button', { name: 'Davet et' })).toHaveCount(0)
   expect((await snap(users[0])).invites.length).toBe(0)
 })
+
+test('gürültü bastırma modu diğerlerine görünür ve görüşme sırasında değişince güncellenir', async ({ browser }) => {
+  const alp = await newUser(browser, 'Alp') // standart (test varsayılanı)
+  const mert = await newUser(browser, 'Mert', { noise: 'off' })
+  const ece = await newUser(browser, 'Ece')
+  users = [alp, mert, ece]
+  await createRoom(alp)
+  await addToRoom(alp, mert, 2)
+  await addToRoom(alp, ece, 3)
+
+  const mertCard = alp.page.locator('.member', { hasText: 'Mert' })
+  const alpCard = mert.page.locator('.member', { hasText: 'Alp' })
+  await expect(mertCard.getByText('Gürültü bastırma: kapalı')).toBeVisible()
+  await expect(alpCard.getByText('Gürültü bastırma: standart')).toBeVisible()
+  // Host'suz üye–üye bağlantısında da (durum, kanal açılışında doğrudan karşıdan gelir).
+  await expect(ece.page.locator('.member', { hasText: 'Mert' }).getByText('Gürültü bastırma: kapalı')).toBeVisible()
+  await expect(mert.page.locator('.member', { hasText: 'Ece' }).getByText('Gürültü bastırma: standart')).toBeVisible()
+
+  // Mert görüşmede standarda geçer: Alp'in gördüğü not güncellenir.
+  await mert.page.getByRole('button', { name: /Ayarlar/ }).first().click()
+  await mert.page.getByRole('button', { name: /^Standart/ }).click()
+  await expect(mertCard.getByText('Gürültü bastırma: standart')).toBeVisible({ timeout: 10_000 })
+  await expect(ece.page.locator('.member', { hasText: 'Mert' }).getByText('Gürültü bastırma: standart')).toBeVisible({ timeout: 10_000 })
+  expect((await snap(alp)).members.find((m) => m.nick === 'Mert')).toMatchObject({ noise: 'webrtc' })
+})

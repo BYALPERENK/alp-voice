@@ -12,6 +12,10 @@ export const MAX_SIGNAL_SDP_CHARS = 60 * 1024
 export const MAX_ROOM_SIZE = 8
 const MAX_ID = 1_000_000
 
+/** Gürültü bastırma modu (ayarlardaki `NoiseMode` ile aynı değerler) */
+export const NOISE_STATES = ['off', 'webrtc', 'ai'] as const
+export type NoiseState = (typeof NOISE_STATES)[number]
+
 export interface MemberInfo {
   id: number
   nick: string
@@ -29,8 +33,11 @@ export type ControlMessage =
    * `att`: deneme kimliği — cevap, yalnızca aynı denemenin teklifine uygulanır.
    */
   | { type: 'signal'; to: number; from: number; kind: 'offer' | 'answer'; sdp: string; att: string }
-  /** herkes → herkes: mikrofon/hoparlör durumu */
-  | { type: 'state'; muted: boolean; deafened: boolean }
+  /**
+   * herkes → herkes: mikrofon/hoparlör durumu ve gerçekte çalışan gürültü bastırma modu
+   * (seçilen değil: yapay zekâ başlatılamazsa "webrtc"). `noise` 0.2.1'den önceki sürümlerde yok.
+   */
+  | { type: 'state'; muted: boolean; deafened: boolean; noise?: NoiseState }
   /** üye → host: doğrudan bağlı olduğu üyeler (host devri adaylığı için) */
   | { type: 'links'; ok: number[] }
   /** host → herkes: odadan çıkarma */
@@ -107,10 +114,12 @@ export function parseControl(data: unknown): ControlMessage | null {
       if (typeof o.sdp !== 'string' || o.sdp.length > MAX_SIGNAL_SDP_CHARS || !o.sdp.startsWith('v=0')) return null
       if (typeof o.att !== 'string' || !/^[0-9a-f]{8}$/.test(o.att)) return null
       return { type: 'signal', to: o.to, from: o.from as number, kind: o.kind, sdp: o.sdp, att: o.att }
-    case 'state':
-      return typeof o.muted === 'boolean' && typeof o.deafened === 'boolean'
-        ? { type: 'state', muted: o.muted, deafened: o.deafened }
-        : null
+    case 'state': {
+      if (typeof o.muted !== 'boolean' || typeof o.deafened !== 'boolean') return null
+      // Tanınmayan gürültü modu (ör. ileriki bir sürümün yeni modu) mesajı geçersiz kılmaz; yok sayılır.
+      const noise = NOISE_STATES.find((n) => n === o.noise)
+      return noise ? { type: 'state', muted: o.muted, deafened: o.deafened, noise } : { type: 'state', muted: o.muted, deafened: o.deafened }
+    }
     case 'links':
       if (!Array.isArray(o.ok) || o.ok.length > MAX_ROOM_SIZE || !o.ok.every(isId)) return null
       return { type: 'links', ok: [...new Set(o.ok as number[])] }

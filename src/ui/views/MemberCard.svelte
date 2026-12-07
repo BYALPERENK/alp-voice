@@ -7,6 +7,8 @@
   let { m }: { m: Member } = $props()
   let confirmKick = $state(false)
   const host = $derived(room.hostId === m.id)
+  /** Karşının gerçekte çalışan gürültü bastırması (onun mikrofonuna, yani bize gelen sesine uygulanır) */
+  const NOISE_LABELS = { ai: 'yapay zekâ', webrtc: 'standart', off: 'kapalı' } as const
 </script>
 
 <div class="member" class:speaking={m.speaking && m.link === 'connected'} class:dim={m.link !== 'connected'}>
@@ -33,6 +35,11 @@
         {#if m.lossPct != null && m.lossPct > 1}<span class="loss">· kayıp %{m.lossPct}</span>{/if}
       {/if}
     </div>
+    {#if m.link === 'connected' && m.noise}
+      <div class="note" class:off={m.noise === 'off'} title="Bu kişinin mikrofonuna uygulanan gürültü bastırma; ondan gelen sesteki gürültüyü belirler">
+        Gürültü bastırma: {NOISE_LABELS[m.noise]}
+      </div>
+    {/if}
     {#if m.link === 'connected'}
       <label class="vol" title="Bu kişinin ses seviyesi">
         <Icon name="volume" size={14} />
@@ -78,6 +85,9 @@
   .bad { display: inline-flex; align-items: center; gap: 5px; color: var(--red); }
   .num { font-variant-numeric: tabular-nums; }
   .loss { color: var(--yellow); }
+  .note { font-size: 11px; color: var(--ink-4); margin-top: -2px; }
+  /* Uyarı sarısının bir ton sakini: not gibi dursun, bağırmasın */
+  .note.off { color: #d9b25c; }
   .vol { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--ink-3); font-size: 11.5px; }
   .vol input { flex: 1; min-width: 0; accent-color: var(--blue); }
   .confirm { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--ink-2); flex-wrap: wrap; }

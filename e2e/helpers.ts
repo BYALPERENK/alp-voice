@@ -7,7 +7,7 @@ export interface Snapshot {
   hostId: number
   epoch: number
   isHost: boolean
-  members: { id: number; nick: string; link: string; muted: boolean; deafened: boolean }[]
+  members: { id: number; nick: string; link: string; muted: boolean; deafened: boolean; noise: string | null }[]
   invites: { key: string; step: string; error: string }[]
   error: string
   notice: string

@@ -33,7 +33,7 @@ Bu testler `docs/MIMARI.md` §14'teki riskleri (R1–R10) gerçek ortamda doğru
 
 ## Otomatik testlerle doğrulananlar (Claude çalıştırır: `npm run e2e`)
 
-Aynı bilgisayarda, her biri ayrı bir "bilgisayar" gibi davranan Edge bağlamlarıyla, sahte mikrofonla. Son çalıştırma: **28/28 geçti** (2026-12-07). Ses testleri sahte mikrofonda bip yerine gürültülü konuşma kaydı (`e2e/fixtures/konusma-gurultu.wav`) çalar.
+Aynı bilgisayarda, her biri ayrı bir "bilgisayar" gibi davranan Edge bağlamlarıyla, sahte mikrofonla. Son çalıştırma: **29/29 geçti** (2026-12-08). Ses testleri sahte mikrofonda bip yerine gürültülü konuşma kaydı (`e2e/fixtures/konusma-gurultu.wav`) çalar.
 
 | Senaryo | Sonuç |
 |---|---|
@@ -64,6 +64,7 @@ Aynı bilgisayarda, her biri ayrı bir "bilgisayar" gibi davranan Edge bağlamla
 | Ses algılama kurulamazsa mikrofon kapalı tutulur, uyarı çıkar; açık mikrofona geçince düzelir | ✅ (kasıtlı bozulan kuralı test yakaladı) |
 | Opus varsayılanları: mono, FEC iki yönde açık, 20 ms paket; konuşmada ~31 kbps, sessizlikte ~14 kbps (DTX kapalı) | ✅ |
 | Hakkında: açık kaynak lisansları uygulamanın içinden okunabiliyor | ✅ |
+| Herkesin gerçekte çalışan gürültü bastırma modu diğerlerinin kartında görünüyor (host–üye ve üye–üye), görüşme sırasında değişince güncelleniyor | ✅ |
 | Arayüz: ayrılma penceresi Esc ile kapanıyor (odak içeride), bas-konuş tuşu yakalama sekme değişince bitiyor, odadayken takma ad kilitli | ✅ |
 
 Gerçek exe'de (WebView2 158, uygulamanın CSP'siyle) yapay zekâ modelinin (RNNoise, sonra GTCRN ve dinleme testi) yüklendiği ve mikrofonun doğru ayarlarla açıldığı test derlemesiyle (`--features cdp`, uzaktan hata ayıklama portu) doğrulandı.

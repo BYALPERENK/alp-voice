@@ -53,6 +53,8 @@ export interface Member {
   speaking: boolean
   muted: boolean
   deafened: boolean
+  /** Kişinin gerçekte çalışan gürültü bastırma modu; eski sürümler bildirmez (null) */
+  noise: NoiseMode | null
   volume: number
 }
 
@@ -275,6 +277,8 @@ async function doSwitchInput(): Promise<void> {
     old.setEnabled(false)
     local = next
     room.noiseActive = local.mode
+    // Mod değiştiyse (seçim ya da yapay zekâ bozulup yerleşiğe düşme) diğerleri de görsün.
+    broadcastState()
     next = null
     meter?.close()
     meter = null
@@ -407,7 +411,7 @@ function createLink(ref: { id: number }): Link {
     onChannelOpen: () => {
       if (!alive()) return
       l.channelOpen = true
-      l.peer.send({ type: 'state', muted: room.muted, deafened: room.deafened })
+      l.peer.send(stateMsg())
       if (l === joinLink) l.peer.send({ type: 'hello', nick: settings.nick })
     },
     onMessage: (m) => {
@@ -572,6 +576,7 @@ function addMember(info: MemberInfo): Member {
     speaking: false,
     muted: false,
     deafened: false,
+    noise: null,
     volume: 1,
   }
   room.members.push(m)
@@ -589,6 +594,7 @@ function onMessage(ref: { id: number }, l: Link, m: ControlMessage) {
     if (mem) {
       mem.muted = m.muted
       mem.deafened = m.deafened
+      mem.noise = m.noise ?? null
     }
     return
   }
@@ -818,7 +824,7 @@ function admitInvite(l: Link, nickRaw: string) {
   adoptStream(l, id)
   l.peer.send({ type: 'welcome', you: id, host: room.selfId, epoch: room.epoch, members: memberInfos() })
   // Kanal açıldığında gönderilen durum, kimlik atanmadan geldiği için yok sayılmıştı: yeniden gönder.
-  l.peer.send({ type: 'state', muted: room.muted, deafened: room.deafened })
+  l.peer.send(stateMsg())
   log(`${nick} odaya katıldı`)
   announce(`${nick} odaya katıldı.`)
   broadcastMembers()
@@ -952,7 +958,7 @@ function onWelcome(l: Link, m: Extract<ControlMessage, { type: 'welcome' }>) {
   }
   adoptStream(l, m.host)
   // Kanal açılırken gönderilen durum host'ta henüz kimliksizdi; yeniden gönder.
-  l.peer.send({ type: 'state', muted: room.muted, deafened: room.deafened })
+  l.peer.send(stateMsg())
   scheduleLinksReport()
   log(`Odaya katıldın (kimlik ${m.you}, ${m.members.length} kişi)`)
 }
@@ -1431,8 +1437,15 @@ export function toggleDeafen(): void {
   broadcastState()
 }
 
-function broadcastState() {
+/** Diğerlerine bildirilen kendi durumumuz: susturma, sağırlaştırma, gerçekte çalışan gürültü bastırma. */
+function stateMsg(): ControlMessage {
   const msg: ControlMessage = { type: 'state', muted: room.muted, deafened: room.deafened }
+  if (room.noiseActive) msg.noise = room.noiseActive
+  return msg
+}
+
+function broadcastState() {
+  const msg = stateMsg()
   for (const l of links.values()) l.peer.send(msg)
 }
 
@@ -1490,7 +1503,7 @@ export function devDemoRoom(): void {
   room.isHost = true
   room.epoch = 1
   const mk = (id: number, nick: string, extra: Partial<Member>): Member => ({
-    id, nick, link: 'connected', everConnected: true, rttMs: 30, lossPct: 0, path: 'doğrudan', speaking: false, muted: false, deafened: false, volume: 1, ...extra,
+    id, nick, link: 'connected', everConnected: true, rttMs: 30, lossPct: 0, path: 'doğrudan', speaking: false, muted: false, deafened: false, noise: 'ai', volume: 1, ...extra,
   })
   room.members.push(
     mk(2, 'Mert', { speaking: true, rttMs: 24 }),
