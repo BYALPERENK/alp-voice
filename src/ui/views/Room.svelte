@@ -129,9 +129,6 @@
       <button class="icon-btn" class:off={room.deafened} onclick={toggleDeafen} title={room.deafened ? 'Sesi aç (Ctrl+D)' : 'Sağırlaştır (Ctrl+D)'} aria-label="Sağırlaştır" aria-pressed={room.deafened}>
         <Icon name={room.deafened ? 'headphones-off' : 'headphones'} size={20} />
       </button>
-      <button class="icon-btn" onclick={() => openSettings('audio')} title="Ses ayarları" aria-label="Ses ayarları">
-        <Icon name="settings" size={20} />
-      </button>
       <button class="icon-btn danger" onclick={() => leave()} disabled={room.leaving} title="Odadan ayrıl" aria-label="Ayrıl">
         <Icon name="phone-off" size={20} />
       </button>
