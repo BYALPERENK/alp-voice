@@ -24,7 +24,7 @@
 <header class="titlebar" data-tauri-drag-region>
   <div class="brand" data-tauri-drag-region>
     <img src="/favicon.svg" alt="" width="16" height="16" data-tauri-drag-region />
-    <span data-tauri-drag-region>alp voice</span>
+    <span class="name" lang="en" data-tauri-drag-region>alp voice</span>
     {#if subtitle}<span class="sep" data-tauri-drag-region>—</span><span class="sub" data-tauri-drag-region>{subtitle}</span>{/if}
   </div>
   <div class="controls">
@@ -51,6 +51,8 @@
   }
   .brand { display: flex; align-items: center; gap: 8px; padding-left: 12px; font-size: 12px; color: var(--ink-2); flex: 1; height: 100%; min-width: 0; }
   .brand img { border-radius: 4px; }
+  /* Yalnızca üst barda büyük harf (metin "alp voice" kalır; ekran okuyucu ve kopyalama için) */
+  .name { text-transform: uppercase; letter-spacing: 0.08em; font-size: 11.5px; }
   .sep { color: var(--ink-4); }
   .sub { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .controls { display: flex; height: 100%; }
