@@ -41,6 +41,8 @@ body { user-select: none; cursor: default; }
 
 input, textarea, select, button { font: inherit; color: inherit; }
 input, textarea { user-select: text; cursor: text; }
+/* Kaydırıcı, onay kutusu ve seçim düğmesi yazı alanı değil: metin imleci yerine el */
+input:is([type='range'], [type='checkbox'], [type='radio']) { user-select: none; cursor: pointer; }
 .selectable { user-select: text; cursor: text; }
 
 h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.005em; }
