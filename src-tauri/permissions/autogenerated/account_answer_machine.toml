@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-answer-machine"
+description = "Enables the account_answer_machine command without any pre-configured scope."
+commands.allow = ["account_answer_machine"]
+
+[[permission]]
+identifier = "deny-account-answer-machine"
+description = "Denies the account_answer_machine command without any pre-configured scope."
+commands.deny = ["account_answer_machine"]

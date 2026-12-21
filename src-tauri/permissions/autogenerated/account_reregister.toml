@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-reregister"
+description = "Enables the account_reregister command without any pre-configured scope."
+commands.allow = ["account_reregister"]
+
+[[permission]]
+identifier = "deny-account-reregister"
+description = "Denies the account_reregister command without any pre-configured scope."
+commands.deny = ["account_reregister"]

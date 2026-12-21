@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-discard-draft"
+description = "Enables the account_discard_draft command without any pre-configured scope."
+commands.allow = ["account_discard_draft"]
+
+[[permission]]
+identifier = "deny-account-discard-draft"
+description = "Denies the account_discard_draft command without any pre-configured scope."
+commands.deny = ["account_discard_draft"]

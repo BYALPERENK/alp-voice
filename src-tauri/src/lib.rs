@@ -1,4 +1,3 @@
-#[allow(dead_code)] // 3. adım sürerken: komutlar 3e'de bağlanacak
 mod account;
 mod datadir;
 mod ptt;
@@ -145,6 +144,8 @@ pub fn run() {
         }
     };
     let webview_dir = data.webview_dir();
+    let account_dir = data.root.clone();
+    let account_temporary = data.temporary;
     let save_dir = settings::target(&data.root, data.temporary);
     let win_state = save_dir.as_deref().map(settings::load_window).unwrap_or_default();
 
@@ -156,7 +157,27 @@ pub fn run() {
             settings_save,
             ptt::ptt_start,
             ptt::ptt_stop,
-            syswatch::system_state
+            syswatch::system_state,
+            account::ipc::account_view,
+            account::ipc::account_connect,
+            account::ipc::account_takeover,
+            account::ipc::account_retry,
+            account::ipc::account_draft,
+            account::ipc::account_discard_draft,
+            account::ipc::account_create,
+            account::ipc::account_reregister,
+            account::ipc::account_answer_machine,
+            account::ipc::account_invite_create,
+            account::ipc::account_invite_code,
+            account::ipc::account_invite_cancel,
+            account::ipc::account_friend_redeem,
+            account::ipc::account_friend_remove,
+            account::ipc::account_friend_confirm,
+            account::ipc::account_set_nick,
+            account::ipc::account_recover,
+            account::ipc::account_finish_restore,
+            account::ipc::account_delete_server,
+            account::ipc::account_delete_local
         ])
         .on_window_event(move |window, event| {
             // Pencere boyutu kapanırken kaydedilir.
@@ -174,6 +195,9 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            // Pencereden önce: arayüzün ilk komutu geldiğinde hesap durumu hazır olsun. Hesap
+            // dosyası veri klasörünün kökündedir; klasör geçiciyse hesap kilitli açılır.
+            account::ipc::init(app.handle(), &account_dir, account_temporary);
             // Pencere elle oluşturulur: WebView2 profilinin AppData yerine
             // veri klasörüne yazılması için `data_directory` gerekiyor (R8).
             // Başlık çubuğu uygulamanın kendisi tarafından çizilir (decorations: false).
@@ -229,6 +253,8 @@ pub fn run() {
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             ptt::ptt_stop();
+            // Veri klasörü kilidi bırakılmadan önce: hesap dosyasına yazan görevler biter.
+            account::ipc::shutdown(handle);
             let state = handle.state::<AppState>();
             let taken = state.data.lock().ok().and_then(|mut g| g.take());
             if let Some(d) = taken {

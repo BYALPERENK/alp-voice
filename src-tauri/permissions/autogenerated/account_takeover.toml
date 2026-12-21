@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-takeover"
+description = "Enables the account_takeover command without any pre-configured scope."
+commands.allow = ["account_takeover"]
+
+[[permission]]
+identifier = "deny-account-takeover"
+description = "Denies the account_takeover command without any pre-configured scope."
+commands.deny = ["account_takeover"]

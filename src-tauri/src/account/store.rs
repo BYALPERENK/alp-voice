@@ -416,6 +416,8 @@ impl std::fmt::Display for StoreError {
 pub struct Store {
     dir: PathBuf,
     state: State,
+    /// Kapanışta kapatıldı: bundan sonra diske hiçbir şey yazılmaz (veri klasörü kilidi bırakılacak).
+    closed: bool,
 }
 
 impl Store {
@@ -430,11 +432,20 @@ impl Store {
         if matches!(state, State::Empty | State::Ready(_)) {
             let _ = fs::remove_file(dir.join(TMP));
         }
-        Store { dir: dir.to_path_buf(), state }
+        Store { dir: dir.to_path_buf(), state, closed: false }
     }
 
     pub fn state(&self) -> &State {
         &self.state
+    }
+
+    /// Kapanış: bundan sonra `create`/`update`/`delete` yazmadan hata döner. Okuma sürer.
+    pub fn close(&mut self) {
+        self.closed = true;
+    }
+
+    fn writable(&self) -> Result<(), StoreError> {
+        if self.closed { Err(StoreError::Io("the account store is closed (the app is exiting)".into())) } else { Ok(()) }
     }
 
     pub fn account(&self) -> Option<&AccountFile> {
@@ -451,6 +462,7 @@ impl Store {
             State::Ready(_) => return Err(StoreError::Exists),
             State::Locked(r) => return Err(StoreError::Locked(r.clone())),
         }
+        self.writable()?;
         file.validate().map_err(StoreError::Io)?;
         write_atomic(&self.dir, &file, false)?;
         self.state = State::Ready(Box::new(file));
@@ -471,6 +483,7 @@ impl Store {
             Err(e) => return Ok(Err(e)),
         };
         if *next != **current {
+            self.writable()?;
             next.validate().map_err(|e| StoreError::Io(format!("refusing to write an invalid account: {e}")))?;
             write_atomic(&self.dir, &next, true)?;
             self.state = State::Ready(next);
@@ -483,6 +496,7 @@ impl Store {
         if !matches!(self.state, State::Ready(_)) {
             return Err(StoreError::NoAccount);
         }
+        self.writable()?;
         match fs::remove_file(self.dir.join(FILE)) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}

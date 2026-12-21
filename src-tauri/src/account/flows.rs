@@ -245,6 +245,8 @@ pub struct View {
     pub admin: bool,
     /// Bağlanılmadıysa `None`; `Some(None)` sınırsız (yönetici).
     pub rights: Option<Option<u32>>,
+    /// "Sunucuya bağlan" ayarının akıştaki değeri.
+    pub connect: bool,
     pub restore_pending: bool,
     pub backup: Option<BackupState>,
     /// Sonucu beklenen arkadaş kodu: davet eden ve koddaki (doğrulanmamış) adı.
@@ -1099,6 +1101,12 @@ impl Flows {
         self.inner.stop_client().await;
     }
 
+    /// Kapanışın son adımı: süren bir yazma bitene kadar bekler (depo kilidi), sonra depoyu
+    /// kapatır; bundan sonra hiçbir görev ya da komut hesap dosyasına yazamaz.
+    pub fn close_store(&self) {
+        self.inner.store().close();
+    }
+
     pub fn view(&self) -> View {
         let handle = self.inner.handle();
         let st = self.inner.store();
@@ -1123,6 +1131,7 @@ impl Flows {
             registered: false,
             admin: live.admin,
             rights: live.rights,
+            connect: self.inner.connect.load(Ordering::SeqCst),
             restore_pending: false,
             backup: live.backup.as_ref().map(|b| b.state.clone()),
             redeem_pending: None,
@@ -1216,8 +1225,13 @@ impl Flows {
         Ok(view)
     }
 
-    pub fn discard_draft(&self) {
-        self.inner.draft.lock().unwrap_or_else(PoisonError::into_inner).take();
+    /// Gösterilen taslaktan vazgeçer; yalnızca `id` hâlâ son taslaksa (geç gelen eski bir
+    /// vazgeçme yeni taslağı silmez).
+    pub fn discard_draft(&self, id: u64) {
+        let mut d = self.inner.draft.lock().unwrap_or_else(PoisonError::into_inner);
+        if d.as_ref().is_some_and(|(cur, _)| *cur == id) {
+            *d = None;
+        }
     }
 
     /// Gösterilen taslağı (`id`) yazar ve bağlanır: kayıt bağlantı katmanında yapılır.

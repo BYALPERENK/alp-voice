@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-friend-redeem"
+description = "Enables the account_friend_redeem command without any pre-configured scope."
+commands.allow = ["account_friend_redeem"]
+
+[[permission]]
+identifier = "deny-account-friend-redeem"
+description = "Denies the account_friend_redeem command without any pre-configured scope."
+commands.deny = ["account_friend_redeem"]

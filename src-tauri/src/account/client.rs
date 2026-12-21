@@ -100,8 +100,8 @@ impl Target {
         Target { url: format!("wss://{}{}", addr.as_str(), wire::WS_PATH) }
     }
 
-    /// Yalnızca testte: şifresiz yerel sunucu.
-    #[cfg(test)]
+    /// Yalnızca test ve geliştirme derlemesinde: şifresiz yerel sunucu (sürüm exe'sinde yok).
+    #[cfg(any(test, debug_assertions, feature = "cdp"))]
     pub fn insecure_local(port: u16) -> Target {
         Target { url: format!("ws://127.0.0.1:{port}{}", wire::WS_PATH) }
     }
@@ -258,7 +258,8 @@ impl ClientHandle {
         self.counters.online.load(Ordering::SeqCst)
     }
 
-    /// İsteği şu anki oturumda gönderir.
+    /// İsteği şu anki oturumda gönderir (uygulama kodu oturuma bağlı `request_in` kullanır).
+    #[cfg(test)]
     pub async fn request(&self, msg: Client) -> Result<Server, ReqError> {
         self.request_in(self.session(), msg).await
     }
@@ -305,7 +306,8 @@ pub fn new(store: Shared, cfg: Config, events: mpsc::Sender<Inbound>) -> (Client
     let (control_tx, control) = mpsc::unbounded_channel();
     let (requests_tx, requests) = mpsc::channel(REQUEST_QUEUE);
     let counters = Arc::new(Counters::default());
-    let (status_tx, status) = watch::channel(Status::Connecting);
+    // Bağlantı kapalı başlıyorsa ilk durum da kapalı: arayüz bir an bile "bağlanıyor" görmesin.
+    let (status_tx, status) = watch::channel(if cfg.enabled { Status::Connecting } else { Status::Off });
     let backoff = Backoff::new(cfg.timing.backoff_min, cfg.timing.backoff_max);
     let ctl = Ctl {
         store,

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-finish-restore"
+description = "Enables the account_finish_restore command without any pre-configured scope."
+commands.allow = ["account_finish_restore"]
+
+[[permission]]
+identifier = "deny-account-finish-restore"
+description = "Denies the account_finish_restore command without any pre-configured scope."
+commands.deny = ["account_finish_restore"]

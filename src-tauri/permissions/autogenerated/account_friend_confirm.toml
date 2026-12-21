@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-friend-confirm"
+description = "Enables the account_friend_confirm command without any pre-configured scope."
+commands.allow = ["account_friend_confirm"]
+
+[[permission]]
+identifier = "deny-account-friend-confirm"
+description = "Denies the account_friend_confirm command without any pre-configured scope."
+commands.deny = ["account_friend_confirm"]

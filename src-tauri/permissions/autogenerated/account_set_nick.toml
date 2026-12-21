@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-set-nick"
+description = "Enables the account_set_nick command without any pre-configured scope."
+commands.allow = ["account_set_nick"]
+
+[[permission]]
+identifier = "deny-account-set-nick"
+description = "Denies the account_set_nick command without any pre-configured scope."
+commands.deny = ["account_set_nick"]

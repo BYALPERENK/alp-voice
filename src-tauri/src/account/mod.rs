@@ -1,11 +1,12 @@
 //! İsteğe bağlı üyelik (docs/UYELIK.md): hesap dosyası, anahtarlar, buluşma sunucusu bağlantısı.
 //!
-//! Bu modül Tauri türü içermez; komutlar ayrı bir katmanda bağlanır. Gizli anahtarlar arayüze
-//! hiçbir zaman geçmez (yalnızca gösterilecek kurtarma/davet KODLARI).
+//! Tauri türleri yalnızca `ipc` köprüsündedir; diğer katmanlar Tauri'siz test edilir. Gizli
+//! anahtarlar arayüze hiçbir zaman geçmez (yalnızca gösterilecek kurtarma/davet KODLARI).
 
 pub mod client;
 pub mod flows;
 pub mod friends;
+pub mod ipc;
 pub mod machine;
 pub mod store;
 #[cfg(test)]
