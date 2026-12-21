@@ -1,3 +1,5 @@
+#[allow(dead_code)] // 3. adım sürerken: komutlar 3e'de bağlanacak
+mod account;
 mod datadir;
 mod ptt;
 mod settings;

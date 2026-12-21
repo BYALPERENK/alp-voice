@@ -337,6 +337,13 @@ impl Db {
         lim: InviteLimits,
     ) -> DbResult<Result<Invite, RedeemError>> {
         let tx = self.c.transaction()?;
+        // Checked first: an app that registered but lost the answer repeats the same register
+        // and must learn that the account exists (then it logs in), whatever became of the invite.
+        // Only the owner of the master key can have produced a certificate for this id.
+        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ?1)", [&account[..]], |r| r.get(0))?;
+        if exists {
+            return Ok(Err(RedeemError::AccountExists));
+        }
         let inv = tx
             .query_row(&format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"), [&token_id[..]], invite_row)
             .optional()?;
@@ -346,10 +353,6 @@ impl Db {
         }
         if inv.inviter.is_some() != bind.is_some() {
             return Ok(Err(RedeemError::Invalid));
-        }
-        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ?1)", [&account[..]], |r| r.get(0))?;
-        if exists {
-            return Ok(Err(RedeemError::AccountExists));
         }
         let members: i64 = tx.query_row("SELECT count(*) FROM accounts", [], |r| r.get(0))?;
         if count(members) >= lim.max_members {
@@ -401,6 +404,20 @@ impl Db {
             .query_row(&format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"), [&token_id[..]], invite_row)
             .optional()?;
         let Some(inv) = inv else { return Ok(Err(RedeemError::Invalid)) };
+        // The same member repeating exactly the same use whose answer was lost: the proof is
+        // already stored, report success again (the live notice to the inviter then carries the
+        // same content as the stored proof). Anything else is a second use. Once the inviter
+        // acknowledged the proof the row is gone: `Invalid`.
+        if inv.status == InviteStatus::Used && inv.kind == InviteKind::Friend {
+            let same: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM proofs WHERE invite = ?1 AND redeemer = ?2 AND cert = ?3 AND profile = ?4 AND bind = ?5)",
+                params![&token_id[..], &redeemer[..], cert, profile, &bind[..]],
+                |r| r.get(0),
+            )?;
+            if same {
+                return Ok(Ok(inv));
+            }
+        }
         if let Some(e) = check_usable(&inv, InviteKind::Friend, now) {
             return Ok(Err(e));
         }

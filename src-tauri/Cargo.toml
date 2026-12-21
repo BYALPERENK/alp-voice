@@ -21,10 +21,24 @@ cdp = []
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+alp-voice-protocol = { path = "../protocol" }
+ed25519-dalek = "3.0.0"
+hmac = "0.13.0"
+sha2 = "0.11.3"
+zeroize = "1.9.2"
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "net"] }
+tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+
+[dev-dependencies]
+alp-voice-server = { path = "../server" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Registry",
   "Win32_System_LibraryLoader",
   "Win32_System_RemoteDesktop",
   "Win32_UI_Input_KeyboardAndMouse",

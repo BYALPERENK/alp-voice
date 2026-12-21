@@ -440,12 +440,15 @@ async fn invite_rights_and_admin_grant() {
 #[tokio::test]
 async fn friend_code_between_members() {
     let s = server().await;
-    let (a, mut wa, _b, _wb) = two_friends(&s).await;
+    let (a, mut wa, b, mut wb) = two_friends(&s).await;
     let invite = member_invite(&mut wa, &a, "Ali").await;
     let d = User::new(4);
     let (mut wd, _) = register(&s.url, &d, &invite, "Deniz").await;
     let _ = recv_skip_friend(&mut wa).await; // invite used
     let _ = recv_skip_friend(&mut wa).await; // proof
+    // Repeating a register whose answer was lost: the account exists (the app then logs in).
+    let (_w, r) = register(&s.url, &d, &invite, "Deniz").await;
+    assert_eq!(error_code(&r), ErrorCode::AccountExists);
     // D makes a friend code; A (existing member) redeems it.
     let secret = InviteSecret::generate().unwrap();
     send(&mut wd, &Client::InviteNew { id: secret.invite_id(), kind: InviteKind::Friend }).await;
@@ -472,9 +475,35 @@ async fn friend_code_between_members() {
         }
     };
     assert_eq!(proof.bind, tag);
-    // Second use fails; a membership code cannot be redeemed as a friend code.
-    send(&mut wa, &Client::InviteRedeem { token: secret.token(), profile: profile.raw().to_vec(), bind: tag }).await;
+    // The same member repeating the same use (answer lost) succeeds again, and the inviter
+    // gets the same proof; a changed repeat or anyone else is refused.
+    send_rid(&mut wa, &Client::InviteRedeem { token: secret.token(), profile: profile.raw().to_vec(), bind: tag }, 5).await;
+    assert_eq!(recv_skip_friend(&mut wa).await, Server::Ok { rid: Some(5) });
+    let again = loop {
+        match recv_skip_friend(&mut wd).await {
+            Server::Proof(p) => break p,
+            Server::Invite(i) => assert_eq!(i.status, InviteStatus::Used),
+            m => panic!("{m:?}"),
+        }
+    };
+    assert_eq!(again, proof);
+    let renamed = a.profile(2, "Ali Can");
+    send(&mut wa, &Client::InviteRedeem { token: secret.token(), profile: renamed.raw().to_vec(), bind: tag }).await;
     assert_eq!(error_code(&recv_skip_friend(&mut wa).await), ErrorCode::InviteUsed);
+    let bp = b.profile(1, "Veli");
+    send(&mut wb, &Client::InviteRedeem { token: secret.token(), profile: bp.raw().to_vec(), bind: tag }).await;
+    assert_eq!(error_code(&recv_skip_friend(&mut wb).await), ErrorCode::InviteUsed);
+    // Once the inviter acknowledged the proof the invite is gone.
+    send_rid(&mut wd, &Client::ProofAck { invite: secret.invite_id() }, 6).await;
+    loop {
+        match recv_skip_friend(&mut wd).await {
+            Server::Ok { rid: Some(6) } => break,
+            Server::Invite(_) | Server::Proof(_) => continue,
+            m => panic!("{m:?}"),
+        }
+    }
+    send(&mut wa, &Client::InviteRedeem { token: secret.token(), profile: profile.raw().to_vec(), bind: tag }).await;
+    assert_eq!(error_code(&recv_skip_friend(&mut wa).await), ErrorCode::InviteInvalid);
     let mc = member_invite(&mut wa, &a, "Ali").await;
     send(&mut wd, &Client::InviteRedeem { token: mc.secret.token(), profile: d.profile(1, "Deniz").raw().to_vec(), bind: [0; 32] }).await;
     assert_eq!(error_code(&recv_skip_friend(&mut wd).await), ErrorCode::InviteKind);
