@@ -267,7 +267,9 @@ Doğrulanmamış bağlantılar ayrı havuzdadır; dolması üyelerin açık otur
 
 ### 8.2 Yönetim
 
-Yönetim internete açık WebSocket'in parçası değildir. Aynı programın komutları, çalışan sunucuya `/data` içindeki Unix soketinden (yalnızca servis kullanıcısına açık) bağlanır; böylece silinen üyenin oturumu hemen kapanır: `ilk-davet`, `uyeler`, `davet-hakki <üye> <sayı>`, `sil <üye> [--davetlileriyle]`, `durum`, `yedek`.
+Yönetim internete açık WebSocket'in parçası değildir. Aynı programın komutları (`alp-voice-server admin <komut>`), çalışan sunucuya `/data` içindeki Unix soketinden (yalnızca servis kullanıcısına açık) bağlanır; böylece silinen üyenin oturumu hemen kapanır. Sunucuyu başkaları da kuracağı için komutlar İngilizcedir: `first-invite` (ilk davet), `members` (üyeler), `grant <üye> <sayı>` (davet hakkı), `delete <üye> [--with-invitees]` (sil, davet ettikleriyle birlikte, özyinelemeli), `status` (durum), `backup` (yedek). `<üye>`, `members` çıktısındaki kimliğin en az 4 karakterlik tekil başıdır. Windows'ta yalnızca yerel geliştirme için soket yerine named pipe kullanılır.
+
+Ayarlar ortam değişkenleriyle verilir (Docker Compose `.env`): zorunlu olan yalnızca `ALP_ADDRESS` (kanonik adres); `ALP_LISTEN`, `ALP_DATA`, `ALP_TRUSTED_PROXIES`, `ALP_PROXY_HEADER` ve üye/arkadaş/davet/bağlantı sınırları isteğe bağlıdır.
 
 ### 8.3 Kurulum ve izolasyon
 

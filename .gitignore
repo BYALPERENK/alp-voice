@@ -10,6 +10,9 @@ dist
 
 # Rust / Tauri
 /src-tauri/target/
+/protocol/target/
+/server/target/
+/server/data/
 /src-tauri/gen/schemas
 
 # Uygulamanın exe yanında oluşturduğu veri klasörü (geliştirmede de oluşabilir)

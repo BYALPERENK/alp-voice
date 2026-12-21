@@ -1,0 +1,28 @@
+[package]
+name = "alp-voice-server"
+version = "0.1.0"
+description = "Invite-only rendezvous server for alp voice friends"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "alp_voice_server"
+
+[[bin]]
+name = "alp-voice-server"
+path = "src/main.rs"
+
+[dependencies]
+alp-voice-protocol = { path = "../protocol" }
+axum = { version = "0.8.9", features = ["ws"] }
+futures-util = "0.3.34"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util", "fs"] }
+
+[dev-dependencies]
+ed25519-dalek = "3.0.0"
+serde_json = "1.0.157"
+tokio-tungstenite = "0.30.0"

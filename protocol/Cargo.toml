@@ -1,0 +1,32 @@
+[package]
+name = "alp-voice-protocol"
+version = "0.1.0"
+description = "Shared formats, signatures and codes for alp voice membership"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "alp_protocol"
+
+[dependencies]
+base64 = "0.23.1"
+chacha20poly1305 = "0.11.0"
+crc32fast = "1.5.6"
+ed25519-dalek = "3.0.0"
+flate2 = "1.1.11"
+getrandom = "0.4.4"
+hkdf = "0.13.0"
+hmac = "0.13.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+subtle = "2.6.1"
+unicode-general-category = "1.1.0"
+zeroize = "1.9.2"
+
+[dev-dependencies]
+crc32fast = "1.5.6"
+ed25519-dalek = "3.0.0"
+flate2 = "1.1.11"
+

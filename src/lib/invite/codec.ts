@@ -74,13 +74,16 @@ export function cleanPastedCode(text: string): string {
   return text.replace(INVISIBLE, '')
 }
 
-/** Takma adı temizler: kontrol/biçim (bidi, sıfır genişlik) karakterleri atılır, boşluklar sadeleşir, uzunluk sınırlanır. */
+/**
+ * Takma adı temizler: kontrol/biçim (bidi, sıfır genişlik) karakterleri atılır, boşluklar sadeleşir, uzunluk sınırlanır.
+ * Kesmeden sonra sondaki boşluk da kırpılır. Rust tarafı (protocol/src/nick.rs) aynı kuralı uygular; ikisi birlikte değişir.
+ */
 export function sanitizeNick(raw: string): string {
   const cleaned = raw
     .replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu, '')
     .replace(/\s+/gu, ' ')
     .trim()
-  return Array.from(cleaned).slice(0, MAX_NICK_CHARS).join('')
+  return Array.from(cleaned).slice(0, MAX_NICK_CHARS).join('').trimEnd()
 }
 
 export function newInviteId(): string {

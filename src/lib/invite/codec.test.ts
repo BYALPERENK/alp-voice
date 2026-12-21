@@ -124,6 +124,8 @@ describe('takma ad', () => {
     expect(sanitizeNick('  Al‮p​\n  Kaban\u0007 ')).toBe('Alp Kaban')
     expect(Array.from(sanitizeNick('ğ'.repeat(100)))).toHaveLength(32)
     expect(sanitizeNick('😀'.repeat(40))).toBe('😀'.repeat(32))
+    // Kesme sonda boşluk bırakmaz (Rust nick::normalize ile aynı).
+    expect(sanitizeNick('a'.repeat(31) + ' b')).toBe('a'.repeat(31))
   })
 
   it('kod içindeki takma ad da temizlenir', async () => {
