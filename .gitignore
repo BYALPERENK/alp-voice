@@ -31,3 +31,6 @@ alp-voice-data/
 
 # Sürüm iş akışının paketleme klasörü
 /out/
+
+# Diğer modellere sorulan sorular ve ham cevapları (yerel çalışma notları)
+/gorusler/

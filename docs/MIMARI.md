@@ -1,6 +1,6 @@
 # alp-voice — Mimari Doküman
 
-> Sürüm: 0.3 (taslak) · Tarih: 2026-12-06 · Durum: Aşama 4 tamam (0.2.0: ses işleme katmanı, GTCRN, dinleme testi, ses algılama, Opus doğrulaması); sırada Aşama 5
+> Sürüm: 0.4 (taslak) · Tarih: 2026-12-18 · Durum: 0.2.2 saha testinden geçti; 1.0'dan önce isteğe bağlı üyelik ve buluşma sunucusu ekleniyor (Aşama 6, [UYELIK.md](UYELIK.md))
 
 Bu doküman, projenin başında kararlaştırılan gereksinimleri, mimariyi ve yol haritasını tek yerde toplar. Kararlar değiştikçe güncellenir; değişiklikler en alttaki **Karar Günlüğü**'ne işlenir.
 
@@ -10,7 +10,7 @@ Bu doküman, projenin başında kararlaştırılan gereksinimleri, mimariyi ve y
 
 ## 1. Amaç
 
-Kurulum, üyelik ve merkezi sunucu gerektirmeyen, Windows için **portable** bir sesli iletişim uygulaması. Kullanıcı exe'ye çift tıklar, bir bağlantı kodu paylaşır ve konuşur. Teknik bilgi (port açma, ağ ayarı vb.) gerektirmez.
+Kurulum, üyelik ve merkezi sunucu **gerektirmeyen**, Windows için **portable** bir sesli iletişim uygulaması. Kullanıcı exe'ye çift tıklar, bir bağlantı kodu paylaşır ve konuşur. Teknik bilgi (port açma, ağ ayarı vb.) gerektirmez. İsteyen, bir buluşma sunucusunda hesap açıp arkadaşlarının odasına tek tıkla girebilir.
 
 ## 2. Gereksinimler
 
@@ -21,7 +21,7 @@ Kurulum, üyelik ve merkezi sunucu gerektirmeyen, Windows için **portable** bir
 | F1 | Birebir (1:1) sesli görüşme |
 | F2 | Grup odası, **en fazla 8 kişi** |
 | F3 | Giriş (mikrofon) ve çıkış (hoparlör/kulaklık) cihazı ayrı ayrı seçilebilir |
-| F4 | Üyelik yok; kullanıcı yalnızca takma ad girer |
+| F4 | Üyelik **zorunlu değil**; hesapsız kullanıcı yalnızca takma ad girer |
 | F5 | Bağlantı, **elle paylaşılan davet/cevap kodlarıyla** kurulur (WhatsApp vb. üzerinden) |
 | F6 | Her bağlantı için **ping** gösterilir (1:1 ve grup) |
 | F7 | Yankı engelleme (AEC), otomatik ses seviyesi (AGC) |
@@ -31,13 +31,14 @@ Kurulum, üyelik ve merkezi sunucu gerektirmeyen, Windows için **portable** bir
 | F11 | Mikrofonu kapat (mute) ve hoparlörü kapat / sağırlaştır (deafen) |
 | F12 | Bağlantı kopunca otomatik yeniden bağlanma (mümkün olan durumlarda, bkz. §9) |
 | F13 | Davet kodları **tek kullanımlık** ve **süreli** (hedef 10 dk; R4 gecikme testine göre kısaltılabilir) |
+| F14 | **İsteğe bağlı üyelik:** davetle açılan, şifresiz ve e-postasız hesap; arkadaş listesi; arkadaşın odasına tek tıkla katılma ([UYELIK.md](UYELIK.md)) |
 
 ### 2.2 Fonksiyonel olmayan
 
 | # | Gereksinim |
 |---|---|
 | N1 | **Portable:** tek exe, kurulum yok, yönetici yetkisi yok |
-| N2 | **Sunucusuz:** projenin işlettiği hiçbir sunucu yok (signaling, TURN, VPS yok) |
+| N2 | **Sunucusuz çalışabilir:** temel kullanım (kodla bağlanma) hiçbir proje sunucusu gerektirmez. Buluşma sunucusu isteğe bağlıdır, ses taşımaz ve kapanması uygulamayı durdurmaz; hesabı olmayan uygulama ona bağlanmaz. TURN yok |
 | N3 | **Güvenli:** ses her zaman iki kişi arasında doğrudan ve uçtan uca şifreli akar; uygulama ses kaydı, görüşme günlüğü, log veya telemetri tutmaz |
 | N4 | **Düşük gecikme:** ses aracısız, doğrudan akar |
 | N5 | **Hafif:** exe ~5–15 MB, düşük CPU/RAM |
@@ -48,7 +49,7 @@ Kurulum, üyelik ve merkezi sunucu gerektirmeyen, Windows için **portable** bir
 
 - Yazılı sohbet
 - Windows dışındaki işletim sistemleri
-- TURN / aktarma sunucusu (ileride değerlendirilebilir)
+- TURN / aktarma sunucusu (ileride değerlendirilebilir; buluşma sunucusu ses aktarmaz)
 - Host üzerinden **ses aktarma** (R4 sonuçlarına göre ileride değerlendirilebilir, bkz. §6.4)
 - UPnP / NAT-PMP ile port eşleme (R4 sonuçlarına göre)
 - Otomatik güncelleme
@@ -91,7 +92,7 @@ Kurulum, üyelik ve merkezi sunucu gerektirmeyen, Windows için **portable** bir
    stun.cloudflare.com
 ```
 
-**İlke:** Rust tarafı ince tutulur (yalnızca işletim sistemine erişim gereken işler). Uygulama mantığı TypeScript'tedir. IPC'de yalnızca gerekli birkaç komut açılır.
+**İlke:** Rust tarafı ince tutulur (yalnızca işletim sistemine erişim gereken işler). Uygulama mantığı TypeScript'tedir. IPC'de yalnızca gerekli birkaç komut açılır. **İstisna:** hesap anahtarları, arkadaş listesi, katılma izni ve buluşma sunucusu bağlantısı Rust'tadır; anahtarlar arayüze hiç geçmez ve arayüzün dış ağa erişimi kapalı kalır (UYELIK §7).
 
 ## 5. Bağlantı Kurma: Davet Kodları
 
@@ -396,6 +397,7 @@ getUserMedia (AEC + AGC, NS kesin kapalı) → AudioContext (48 kHz, sinkId: non
 | DLL yerleştirme (exe İndirilenler/USB'den çalışır) | `SetDefaultDllDirectories`, `/DEPENDENTLOADFLAG:0x800`; CRT statik bağlanır (`+crt-static`) |
 | Tedarik zinciri (bağımlılıklar) | Kilit dosyaları, az bağımlılık, `npm ci` / `cargo --locked`, `cargo audit` + `npm audit` CI'da, Dependabot, Action'lar commit SHA ile sabitlenir |
 | Sahte/değiştirilmiş exe dağıtımı | Sürümler yalnızca GitHub Releases'tan. SHA-256 özeti yalnızca indirme bozulmasını yakalar (exe ile özet birlikte değiştirilirse korumaz); bu yüzden exe'yi kaynak commit'ine bağlayan **GitHub derleme kanıtı (attestation)** yayımlanır. İleride SignPath imzası |
+| Buluşma sunucusunun ele geçirilmesi (yalnızca hesabı olanlar) | Arkadaş kimlikleri yerelde sabitlenir, bütün mesajlar imzalıdır, odaya giriş iznini oda sahibinin uygulaması verir (UYELIK §2) |
 | Veri sızıntısı | Uygulama ses kaydı, görüşme günlüğü, log veya telemetri tutmaz. Ayar dosyasında yalnızca cihaz seçimleri, takma ad, kısayol. Uygulamanın yazdığı dosyalar veri klasöründedir (§12.1). WebView2'nin kendi ağ trafiği R10'da ölçülür; kapatılamayan kısım README'de belirtilir |
 
 ### 10.3 Code signing
@@ -438,6 +440,7 @@ Uygulama ilk açılışta exe'nin bulunduğu klasörde otomatik olarak `alp-voic
 alp-voice.exe
 alp-voice-data\
 ├─ settings.json     # cihaz seçimleri, takma ad, bas-konuş tuşu, ses ayarları
+├─ account.json      # yalnızca hesap açıldıysa: cihaz anahtarı, arkadaşlar (gizli; UYELIK §5)
 └─ webview\          # WebView2 profili (önbellek, izinler vb. teknik dosyalar)
 ```
 
@@ -458,7 +461,9 @@ alp-voice/
 │  ├─ lib/room/          # Oda durumu, kontrol protokolü ve yetki kuralları (saf TS, birim + fuzz testli), host mantığı
 │  ├─ lib/audio/         # Ses hattı, cihazlar, PTT/VAD, mikrofon güvenliği
 │  └─ ui/                # Ekranlar ve bileşenler
-├─ src-tauri/            # Rust: pencere, ayarlar, kısayol, izinler, WebView2 kontrolü, tek örnek kilidi
+├─ src-tauri/            # Rust: pencere, ayarlar, kısayol, izinler, WebView2 kontrolü, tek örnek kilidi, hesap ve buluşma bağlantısı
+├─ protocol/             # Uygulama ile sunucunun ortak paketi: kodlar, imzalar, mesaj biçimleri (planlanan)
+├─ server/               # İsteğe bağlı buluşma sunucusu ve Docker dosyaları (planlanan)
 ├─ e2e/                  # Uçtan uca testler (Playwright + kurulu Edge, sahte mikrofon)
 └─ .github/workflows/    # CI derleme, testler ve denetimler
 ```
@@ -498,6 +503,7 @@ Ek ölçümler: 7 eşzamanlı Opus kodlayıcı/çözücünün CPU yükü; `+crt-
 | **3 — Sağlamlık & Güvenlik** | Yeniden bağlanma, host devri, mikrofon güvenliği, portable sertleştirme (DLL, tek örnek, WebView2 kontrolü) | ~1 hafta |
 | **4 — Ses Kalitesi** | Gürültü bastırma araştırması ve seçimi, PTT/VAD (ön tampon), kişi başı ses | ~1 hafta |
 | **5 — Cila & Dağıtım** | Arayüz cilası, farklı ağlarda testler, CI (attestation), README, ilk sürüm, SignPath başvurusu | ~1 hafta |
+| **6 — Üyelik** (1.0'dan önce) | İsteğe bağlı hesap, arkadaş listesi, tek tıkla katılma, buluşma sunucusu; adımlar UYELIK §11 | — |
 
 ## 16. Açık Konular
 
@@ -537,3 +543,5 @@ Ek ölçümler: 7 eşzamanlı Opus kodlayıcı/çözücünün CPU yükü; `+crt-
 | 2026-12-07 | Arayüz cilası (kendi turum + Fable 5.2 alt ajanı, ayrı ayrı): her yerde "oda" terimi; dar pencerede davet paneli odanın üstüne biner; düğmeli bant hizası; ayarlar ortalandı; bas-konuş tuş adları Türkçe ve tuş yakalama sekme değişince biter; ayrılma penceresi gerçek modal (odak, Esc, Tab döngüsü, tüm pencereyi örten perde); odadayken takma ad kilitli; kenar çubuğunda "Sahibi: X"; klavye odak halkası ve ekran okuyucu etiketleri; davet kodu hata ayrıntısı yalnızca günlükte |
 | 2026-12-07 | Aşama 5 başladı. Git deposu (`main`, commit kimliği "Alperen" + GitHub noreply), LICENSE sahibi "Alperen". Lisans bildirimleri üreteci ve Ayarlar → Hakkında. GPT-6.2-astra review'u sonrası: wasm'daki Emscripten/musl ve Rust standart kütüphanesi eklendi, MPL kaynak adresi, seçilen lisansın gösterilmesi, AND denetimi, NOTICE/COPYRIGHT dosyalarının korunması |
 | 2026-12-06 | Aşama 2 (grup): 1:1 ve grup tek oda modelinde (1:1 = iki kişilik oda). Host her kişi için ayrı davet üretir; davet paneli oda ekranında. GPT-6.2-astra + Fable 5.2 review'u sonrası: mesh denemelerine `att` kimliği, host'un `links`'e listeyle cevap vermesi, `host-changed`'de `next` sayacı, karşılıklı bağlantı şartlı devir adaylığı, devirde davetlerin iptali, yeni host'a bağlı olmayan üyenin odadan çıkması, çift başına sinyal bütçesi, reddedilmiş veri kanalının reddi |
+| 2026-12-18 | 0.2.2 saha testinde büyük sorun çıkmadı. 1.0'dan önce **isteğe bağlı üyelik**: şifresiz hesap (cihaz anahtarı portable klasörde), arkadaş listesi, tek tıkla katılma; kullanıcının VPS'inde Docker ile izole, ses taşımayan buluşma sunucusu. Kayıt yalnızca davetle, davet hakkı başta yalnızca yöneticide. Hesapsız kod yöntemi kalır. Ayrıntı [UYELIK.md](UYELIK.md) |
+| 2026-12-18 | Üyelik tasarımı GPT-6.3 Astra, Gemini 4 Hydrogen ve Fable 5.2'ye (ilk taslakta GLM-5.3'e de) incelettirildi. Sonuçta: davet kodunda sunucunun görmediği bağlama sırrı (sahte arkadaş eklenemesin; kimlik, sertifika ve adı birlikte bağlar); ana + cihaz anahtarı; arkadaş listesinin imzalı kayıtlar yerine tek şifreli yedeği; katılma denemelerinin durum tablosu; sunucu bağlantısı ve anahtarlar Rust'ta; gönderim kuyruğu baytla sınırlı (ilk taslak 128 MB'ı aşabiliyordu). Elenenler: tek anahtar, bilgisayar özetini sunucuya gönderme, sunucu adresini gömme |
