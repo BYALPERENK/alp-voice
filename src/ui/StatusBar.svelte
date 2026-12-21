@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { account } from '../lib/account/account.svelte'
+  import { statusText, statusTone } from '../lib/account/text'
   import { ptt } from '../lib/audio/ptt.svelte'
   import { room } from '../lib/call/room.svelte'
   import { settings, settingsMeta } from '../lib/settings.svelte'
@@ -9,6 +11,8 @@
   const inRoom = $derived(room.phase === 'in-room')
   const failed = $derived(room.members.filter((m) => m.link === 'failed').length)
   const linked = $derived(room.members.some((m) => m.link === 'connected'))
+  const acc = $derived(account.view?.state.kind === 'ready' ? account.view : null)
+  const accTone = $derived(acc ? statusTone(acc.status) : 'idle')
 </script>
 
 <footer class="statusbar">
@@ -30,6 +34,11 @@
       Açık mikrofon
     {/if}
   </span>
+  {#if acc}
+    <span class="item" class:bad={accTone === 'warn' || accTone === 'bad'} title="Buluşma sunucusu: {acc.server}">
+      <span class="dot {accTone === 'ok' ? 'green' : accTone === 'idle' ? 'none' : accTone === 'warn' ? 'yellow' : 'red'}"></span>{statusText(acc.status)}
+    </span>
+  {/if}
   {#if !system.online}<span class="item bad"><Icon name="wifi-off" size={12} stroke={2} /> Ağ bağlantısı yok</span>{/if}
   {#if !settingsMeta.persistent}<span class="item bad">Ayarlar kaydedilemiyor</span>{/if}
   {#if version}<span class="item right">v{version}</span>{/if}

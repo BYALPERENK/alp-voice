@@ -35,8 +35,36 @@ import volume from '@tabler/icons/outline/volume.svg?raw'
 import waveSine from '@tabler/icons/outline/wave-sine.svg?raw'
 import wifiOff from '@tabler/icons/outline/wifi-off.svg?raw'
 import x from '@tabler/icons/outline/x.svg?raw'
+import circleCheck from '@tabler/icons/outline/circle-check.svg?raw'
+import server from '@tabler/icons/outline/server.svg?raw'
+import users from '@tabler/icons/outline/users.svg?raw'
+import userCheck from '@tabler/icons/outline/user-check.svg?raw'
+import userMinus from '@tabler/icons/outline/user-minus.svg?raw'
+import mail from '@tabler/icons/outline/mail.svg?raw'
+import key from '@tabler/icons/outline/key.svg?raw'
+import trash from '@tabler/icons/outline/trash.svg?raw'
+import clock from '@tabler/icons/outline/clock.svg?raw'
+import alertCircle from '@tabler/icons/outline/alert-circle.svg?raw'
+import shieldCheck from '@tabler/icons/outline/shield-check.svg?raw'
+import dots from '@tabler/icons/outline/dots.svg?raw'
+import cloudOff from '@tabler/icons/outline/cloud-off.svg?raw'
+import deviceDesktop from '@tabler/icons/outline/device-desktop.svg?raw'
 
 const RAW = {
+  'circle-check': circleCheck,
+  server,
+  users,
+  'user-check': userCheck,
+  'user-minus': userMinus,
+  mail,
+  key,
+  trash,
+  clock,
+  'alert-circle': alertCircle,
+  'shield-check': shieldCheck,
+  dots,
+  'cloud-off': cloudOff,
+  'device-desktop': deviceDesktop,
   'alert-triangle': alertTriangle,
   'arrow-left': arrowLeft,
   check,

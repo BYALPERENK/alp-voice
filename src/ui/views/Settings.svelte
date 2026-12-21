@@ -10,7 +10,9 @@
   import { saveSettingsSoon, settings } from '../../lib/settings.svelte'
   import { system } from '../../lib/system.svelte'
   import Icon from '../Icon.svelte'
+  import { account, saveNick } from '../../lib/account/account.svelte'
   import About from './About.svelte'
+  import AccountSettings from './AccountSettings.svelte'
   import NoiseSettings from './NoiseSettings.svelte'
   import VadSettings from './VadSettings.svelte'
   import { ui, type SettingsTab } from '../ui.svelte'
@@ -21,6 +23,7 @@
     { id: 'audio', label: 'Ses' },
     { id: 'talk', label: 'Konuşma' },
     { id: 'profile', label: 'Profil' },
+    { id: 'account', label: 'Hesap' },
     { id: 'diagnostics', label: 'Tanılama' },
     { id: 'about', label: 'Hakkında' },
   ]
@@ -141,13 +144,25 @@
   let nickError = $state(false)
   /** Odadayken ad değiştirilemez: diğerleri katılırken bildirilen adı görür, değişiklik onlara yansımaz. */
   const nickLocked = $derived(room.phase === 'in-room' || room.phase === 'joining')
-  function commitNick() {
+  let nickServerError = $state('')
+  let nickEditing = false
+  // Ad başka yerden değişirse (hesabın imzalı adı) yazılmakta olmayan kutu güncellenir.
+  $effect(() => {
+    const n = settings.nick
+    if (!nickEditing) nickDraft = n
+  })
+  async function commitNick() {
+    nickEditing = false
     const n = sanitizeNick(nickDraft)
     nickError = !n
+    nickServerError = ''
     nickDraft = n || settings.nick
-    if (n && n !== settings.nick) {
-      settings.nick = n
-      saveSettingsSoon()
+    if (!n) return
+    // Hesap varsa önce imzalı profil: reddedilirse yerel ad da değişmez.
+    const r = await saveNick(n)
+    if (!r.ok) {
+      nickServerError = r.text
+      nickDraft = settings.nick
     }
   }
 
@@ -268,11 +283,18 @@
     {:else if ui.settingsTab === 'profile'}
       <section class="group">
         <h2><label for="nick">Takma adın</label></h2>
-        <input id="nick" class="input narrow" class:invalid={nickError} maxlength="32" bind:value={nickDraft} disabled={nickLocked} onblur={commitNick} oninput={() => (nickError = false)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        <input id="nick" class="input narrow" class:invalid={nickError} maxlength="32" bind:value={nickDraft} disabled={nickLocked} onfocus={() => (nickEditing = true)} onblur={() => void commitNick()} oninput={() => (nickError = false)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
         {#if nickError}<p class="small err">Takma ad boş olamaz; önceki ad korundu.</p>{/if}
+        {#if nickServerError}<p class="small err">{nickServerError}</p>{/if}
         {#if nickLocked}<p class="small warn">Odadayken değiştirilemez; odadan çıkınca değiştirebilirsin.</p>{/if}
-        <p class="muted small">Odadaki diğer kişilerin gördüğü ad. Hesap yok; bu ad yalnızca bu bilgisayarda saklanır.</p>
+        {#if account.view?.state.kind === 'ready'}
+          <p class="muted small">Odadaki kişilerin ve arkadaşlarının gördüğü ad. Arkadaşların değişikliği sunucuya bağlandığında görür.</p>
+        {:else}
+          <p class="muted small">Odadaki diğer kişilerin gördüğü ad. Hesap yok; bu ad yalnızca bu bilgisayarda saklanır.</p>
+        {/if}
       </section>
+    {:else if ui.settingsTab === 'account'}
+      <AccountSettings />
     {:else if ui.settingsTab === 'about'}
       <About {info} />
     {:else}

@@ -45,6 +45,8 @@ export interface Settings {
   playback: PlaybackMode
   noise: NoiseMode
   vad: { thresholdDb: number }
+  /** İsteğe bağlı üyelik: "Sunucuya bağlan" (kapalıysa çevrimdışı görünür). docs/UYELIK.md §7 */
+  account: { connect: boolean }
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -58,6 +60,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // Dinleme testinde en iyi bulunan (2026-12-06): yapay zekâ (GTCRN)
   noise: 'ai',
   vad: { thresholdDb: VAD_DEFAULT_DB },
+  account: { connect: true },
 }
 
 const str = (x: unknown, max: number): string | null => (typeof x === 'string' && x.length <= max ? x : null)
@@ -85,6 +88,7 @@ export function validateSettings(x: unknown): Settings {
     playback: o.playback === 'webaudio' ? 'webaudio' : 'element',
     noise: noiseMode(o.noise, d.noise),
     vad: { thresholdDb: vadDb((o.vad as Record<string, unknown> | undefined)?.thresholdDb, d.vad.thresholdDb) },
+    account: { connect: (o.account as Record<string, unknown> | undefined)?.connect !== false },
   }
 }
 

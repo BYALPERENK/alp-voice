@@ -1,18 +1,24 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { initAccount } from './lib/account/account.svelte'
   import { initDevices } from './lib/audio/devices.svelte'
   import { initPtt } from './lib/audio/ptt.svelte'
   import { devDemoRoom, initRoom, leave, resumeRoom, room, suspendRoom, toggleDeafen, toggleMute } from './lib/call/room.svelte'
   import { missingFeatures } from './lib/compat'
   import { errText, log } from './lib/log.svelte'
-  import { appWindow, call, type AppInfo } from './lib/platform'
+  import { appWindow, call, inTauri, type AppInfo } from './lib/platform'
   import { loadSettings, settingsMeta } from './lib/settings.svelte'
   import { initSystem } from './lib/system.svelte'
   import Icon from './ui/Icon.svelte'
   import Sidebar from './ui/Sidebar.svelte'
   import StatusBar from './ui/StatusBar.svelte'
   import TitleBar from './ui/TitleBar.svelte'
+  import Toasts from './ui/Toasts.svelte'
   import { ui } from './ui/ui.svelte'
+  import AccountJoin from './ui/views/AccountJoin.svelte'
+  import AccountPrompts from './ui/views/AccountPrompts.svelte'
+  import FriendDetail from './ui/views/FriendDetail.svelte'
+  import Friends from './ui/views/Friends.svelte'
   import Home from './ui/views/Home.svelte'
   import Join from './ui/views/Join.svelte'
   import Room from './ui/views/Room.svelte'
@@ -70,9 +76,19 @@
     }
     const stopRoom = initRoom()
     let stopSystem: (() => void) | undefined
+    let stopAccount: (() => void) | undefined
     void initSystem({ suspend: () => void suspendRoom(), resume: () => void resumeRoom() }).then((f) => (stopSystem = f))
     void loadSettings().then(() => {
       if (import.meta.env.DEV && location.search.includes('demo=room')) devDemoRoom()
+      // Geliştirme demosu yalnızca tarayıcı önizlemesinde ve gerçek köprünün yerine (ikisi birlikte olmaz).
+      if (import.meta.env.DEV && !inTauri && location.search.includes('demo=account')) {
+        void import('./lib/dev/demo-account').then((m) => m.install(location.search))
+      } else {
+        // "Sunucuya bağlan" ayarı okunduktan sonra: çevrimdışı görünmeyi seçen bir an bile bağlanmaz.
+        void initAccount()
+          .then((f) => (stopAccount = f))
+          .catch((e) => log(`Hesap başlatılamadı: ${errText(e)}`, 'warn'))
+      }
       return initDevices()
     })
     void initPtt()
@@ -101,6 +117,7 @@
     return () => {
       stopRoom()
       stopSystem?.()
+      stopAccount?.()
       unClose?.()
     }
   })
@@ -125,12 +142,22 @@
         <div class="loading"><span class="spinner"></span></div>
       {:else if ui.view === 'settings'}
         <Settings {info} />
+      {:else if ui.view === 'friends'}
+        <Friends />
+      {:else if ui.view === 'friend'}
+        <FriendDetail />
+      {:else if ui.view === 'join'}
+        <AccountJoin />
       {:else if room.phase === 'in-room'}
         <Room />
       {:else if room.phase === 'joining'}
         <Join />
       {:else}
         <Home />
+      {/if}
+      {#if settingsMeta.loaded && missing.length === 0}
+        <AccountPrompts />
+        <Toasts />
       {/if}
     </main>
   </div>

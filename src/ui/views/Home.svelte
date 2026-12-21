@@ -2,42 +2,67 @@
   import { MAX_ROOM_SIZE } from '../../lib/call/protocol'
   import { createRoom, dismissEnded, joinWithCode, room } from '../../lib/call/room.svelte'
   import { sanitizeNick } from '../../lib/invite/codec'
-  import { saveSettingsSoon, settings } from '../../lib/settings.svelte'
+  import { saveNick } from '../../lib/account/account.svelte'
+  import { codeKind } from '../../lib/codekind'
+  import { settings } from '../../lib/settings.svelte'
   import Icon from '../Icon.svelte'
 
   let pasted = $state('')
   let nickDraft = $state(settings.nick)
-  let nickError = $state(false)
+  let nickError = $state('')
   let busy = $state(false)
+  let editing = false
 
-  function commitNick(): boolean {
+  // Ad başka yerden değişirse (hesabın imzalı adı, Ayarlar) yazılmakta olmayan kutu güncellenir.
+  $effect(() => {
+    const n = settings.nick
+    if (!editing) nickDraft = n
+  })
+
+  let saving: Promise<boolean> | null = null
+
+  /**
+   * Adı kaydeder; hesap varsa önce imzalı profil (reddedilirse oda işlemine geçilmez). Kutudan
+   * çıkış ve düğme aynı anda çağırırsa tek kayıt yapılır.
+   */
+  function commitNick(): Promise<boolean> {
+    saving ??= doCommitNick().finally(() => (saving = null))
+    return saving
+  }
+
+  async function doCommitNick(): Promise<boolean> {
+    editing = false
     const n = sanitizeNick(nickDraft)
     nickDraft = n
     if (!n) {
-      nickError = true
+      nickError = 'Önce bir takma ad yaz.'
       return false
     }
-    nickError = false
-    if (n !== settings.nick) {
-      settings.nick = n
-      saveSettingsSoon()
+    const r = await saveNick(n)
+    if (!r.ok) {
+      nickError = `Takma ad kaydedilemedi: ${r.text}`
+      nickDraft = settings.nick
+      return false
     }
+    nickError = ''
     return true
   }
 
   async function create() {
-    if (!commitNick()) return
+    if (busy) return
     busy = true
-    await createRoom()
+    if (await commitNick()) await createRoom()
     busy = false
   }
 
   async function join() {
-    if (!commitNick()) return
+    if (busy) return
     busy = true
-    const ok = await joinWithCode(pasted)
+    // Yanlışlıkla yapıştırılan kurtarma kodu kutuda kalmaz (oda çözücüsü doğru yeri söyler).
+    const secret = codeKind(pasted) === 'recovery'
+    const ok = (await commitNick()) && (await joinWithCode(pasted))
     busy = false
-    if (ok) pasted = ''
+    if (ok || secret) pasted = ''
   }
 </script>
 
@@ -56,8 +81,8 @@
 
   <label class="field nick">
     <span>Takma adın</span>
-    <input class="input" maxlength="32" placeholder="Diğerlerinin göreceği ad" bind:value={nickDraft} onblur={commitNick} class:invalid={nickError} />
-    {#if nickError}<span class="err small">Önce bir takma ad yaz.</span>{/if}
+    <input class="input" maxlength="32" placeholder="Diğerlerinin göreceği ad" bind:value={nickDraft} onfocus={() => (editing = true)} onblur={() => void commitNick()} class:invalid={!!nickError} />
+    {#if nickError}<span class="err small">{nickError}</span>{/if}
   </label>
 
   <div class="actions">

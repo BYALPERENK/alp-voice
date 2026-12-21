@@ -38,6 +38,9 @@ export type InviteErrorCode =
   | 'too-large'
   | 'format'
   | 'prefix'
+  | 'membership-code'
+  | 'friend-code'
+  | 'recovery-code'
   | 'version'
   | 'checksum'
   | 'corrupt'
@@ -48,6 +51,10 @@ const MESSAGES: Record<InviteErrorCode, string> = {
   'too-large': 'Bu kod desteklenmeyecek kadar büyük.',
   format: 'Kod eksik ya da biçimi bozuk. Tamamını kopyaladığından emin ol.',
   prefix: 'Bu bir alp voice kodu değil.',
+  // Üyelik kodları (docs/UYELIK.md §4.1): oda kutusuna yapıştırılırsa doğru yer söylenir.
+  'membership-code': 'Bu bir üyelik daveti, oda kodu değil. Üyelik kenar çubuğundaki "Arkadaşlar" bölümünden yapılır.',
+  'friend-code': 'Bu bir arkadaş kodu, oda kodu değil. Kenar çubuğundaki "Arkadaş ekle" ekranına yapıştır.',
+  'recovery-code': 'Bu bir kurtarma kodu, oda kodu değil. Kimseyle paylaşma.',
   version: 'Bu kod uygulamanın farklı bir sürümüyle üretilmiş. İki taraf da aynı sürümü kullanmalı.',
   checksum: 'Kod kopyalanırken bozulmuş. Tamamını yeniden kopyala.',
   corrupt: 'Kod okunamadı (içerik bozuk).',
@@ -207,6 +214,10 @@ export async function decodeInvite(text: string): Promise<InvitePayload> {
   if (code.length === 0) throw new InviteError('empty')
   if (code.length > MAX_CODE_CHARS) throw new InviteError('too-large', 'kod')
 
+  // Önek kurtarma kodundaki gibi nokta içeren adreslerden önce bakılır.
+  if (/^ALPU\d*(\.|$)/i.test(code)) throw new InviteError('membership-code')
+  if (/^ALPA\d*(\.|$)/i.test(code)) throw new InviteError('friend-code')
+  if (/^ALPK\d*(\.|$)/i.test(code)) throw new InviteError('recovery-code')
   const parts = code.split('.')
   if (parts.length !== 3) {
     if (!/^ALPV/i.test(code)) throw new InviteError('prefix')
