@@ -177,7 +177,14 @@ pub fn run() {
             account::ipc::account_recover,
             account::ipc::account_finish_restore,
             account::ipc::account_delete_server,
-            account::ipc::account_delete_local
+            account::ipc::account_delete_local,
+            account::ipc::account_room_report,
+            account::ipc::account_join_request,
+            account::ipc::account_join_answer,
+            account::ipc::account_join_decide,
+            account::ipc::account_join_offer,
+            account::ipc::account_join_finish,
+            account::ipc::account_join_cancel
         ])
         .on_window_event(move |window, event| {
             // Pencere boyutu kapanırken kaydedilir.

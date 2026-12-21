@@ -17,6 +17,7 @@
   import { settings } from '../../lib/settings.svelte'
   import Icon from '../Icon.svelte'
   import { ui } from '../ui.svelte'
+  import JoinModePicker from './JoinModePicker.svelte'
 
   const view = $derived(account.view)
   const status = $derived(view?.status ?? { kind: 'off' as const })
@@ -174,6 +175,12 @@
     {#if connectMismatch}
       <div class="banner warn"><Icon name="alert-triangle" size={16} /><span class="grow">Ayar henüz uygulanmadı{view.connect ? ': uygulama hâlâ sunucuya bağlanıyor' : ''}.</span><button class="btn" onclick={() => setConnect(settings.account.connect)}>Yeniden uygula</button></div>
     {/if}
+  </section>
+
+  <section class="group">
+    <h2>Arkadaşların odana katılması</h2>
+    <JoinModePicker />
+    <p class="muted small">Tek tıkla katılmada bağlantı bilgisi (IP adresleriniz dahil) imzalı olarak sunucunun üzerinden geçer: sunucu bu bilgiyi görebilir; değiştirilmiş bilgi doğrulamadan geçmez. Kodla davette bu bilgi sunucuya gitmez.</p>
   </section>
 
   {#if error}<div class="banner error" role="alert"><Icon name="alert-triangle" size={16} /><span class="grow">{error}</span></div>{/if}

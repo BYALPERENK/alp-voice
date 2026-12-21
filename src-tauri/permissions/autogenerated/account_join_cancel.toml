@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-join-cancel"
+description = "Enables the account_join_cancel command without any pre-configured scope."
+commands.allow = ["account_join_cancel"]
+
+[[permission]]
+identifier = "deny-account-join-cancel"
+description = "Denies the account_join_cancel command without any pre-configured scope."
+commands.deny = ["account_join_cancel"]

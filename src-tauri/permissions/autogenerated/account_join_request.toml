@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-join-request"
+description = "Enables the account_join_request command without any pre-configured scope."
+commands.allow = ["account_join_request"]
+
+[[permission]]
+identifier = "deny-account-join-request"
+description = "Denies the account_join_request command without any pre-configured scope."
+commands.deny = ["account_join_request"]

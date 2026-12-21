@@ -116,3 +116,14 @@ export function remoteCandidates(sdp: string): RemoteCandidate[] {
 export function refreshCandidate(candidate: string, foundation: number): string {
   return candidate.replace(/^candidate:\S+/, `candidate:${foundation}`)
 }
+
+/** Hata metninden bağlantı bilgisini siler (günlüğe ve ekrana gitmeden önce). Tarayıcının SDP
+ *  hataları hatalı satırı içerebilir: SDP satırları, IPv4 ve IPv6 adresleri (sıkıştırılmış, IPv4
+ *  gömülü, kapsam kimlikli) ve .local adları gizlenir. Fazla gizleme (ör. saat 12:30:45) kabul. */
+export function redactConn(text: string): string {
+  return text
+    .replace(/(^|[\s"'(])[a-z]=[^\r\n]*/g, '$1[sdp]')
+    .replace(/(?<![\w:.])(?:[0-9a-f]{0,4}:){2,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{1,4})?(?:%[\w.-]+)?(?![\w:])/gi, '[adres]')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '[adres]')
+    .replace(/\b[\w-]+\.local\b/gi, '[adres]')
+}

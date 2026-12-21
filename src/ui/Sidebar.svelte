@@ -3,7 +3,7 @@
   import { account } from '../lib/account/account.svelte'
   import { friendStatus, shortId, statusText, statusTone } from '../lib/account/text'
   import type { Friend } from '../lib/account/types'
-  import { room } from '../lib/call/room.svelte'
+  import { friendJoinBlock, joinFriend, room } from '../lib/call/room.svelte'
   import { MAX_ROOM_SIZE } from '../lib/call/protocol'
   import { settings } from '../lib/settings.svelte'
   import Icon from './Icon.svelte'
@@ -21,6 +21,10 @@
   const friends = $derived(
     [...(view?.friends ?? [])].sort((a, b) => rank(a) - rank(b) || a.nick.localeCompare(b.nick, 'tr')),
   )
+  function join(f: Friend) {
+    ui.view = 'main'
+    void joinFriend(f.account, f.nick)
+  }
   const dot = (f: Friend) => (f.conflict ? 'red' : !f.confirmed || !f.mutual ? 'yellow' : f.online ? 'green' : 'none')
   /** Aynı adı taşıyan birden çok arkadaş varsa satırda kimlik özeti de gösterilir (UYELIK §3.4). */
   const dupes = $derived.by(() => {
@@ -49,6 +53,7 @@
       {#if ready}
         <div class="list">
           {#each friends as f (f.account)}
+            <div class="friend-row">
             <button
               class="nav-item friend"
               class:active={ui.view === 'friend' && ui.friend === f.account}
@@ -61,6 +66,12 @@
               <span class="grow ellipsis">{f.nick}{#if dupes.has(f.nick)} <span class="sid mono">{shortId(f.account).slice(0, 4)}</span>{/if}</span>
               {#if f.conflict}<Icon name="alert-triangle" size={14} />{:else if f.room}<span class="count">{f.room.count}/{MAX_ROOM_SIZE}</span>{:else if !f.confirmed || !f.mutual}<Icon name="clock" size={14} />{/if}
             </button>
+            {#if f.room && !friendJoinBlock(f)}
+              <button class="join-btn" title="{f.nick} kişisinin odasına {f.room.mode === 'open' ? 'katıl' : 'katılmak iste'}" aria-label="{f.nick}{dupes.has(f.nick) ? ` (${shortId(f.account)})` : ''} kişisinin odasına {f.room.mode === 'open' ? 'katıl' : 'katılmak iste'}" onclick={() => join(f)}>
+                <Icon name="login-2" size={14} />
+              </button>
+            {/if}
+            </div>
           {/each}
           {#if view.redeemPending}
             <div class="nav-item pending" title="Arkadaş kodu gönderiliyor">
@@ -125,7 +136,10 @@
   .nav-item.active { background: var(--bg-2); color: var(--ink); }
   .nav-item.active :global(.icon) { color: var(--blue); }
   .nav-item.device { font-size: 12px; height: 30px; color: var(--ink-3); }
-  .nav-item.friend { height: 30px; gap: 9px; }
+  .nav-item.friend { height: 30px; gap: 9px; flex: 1; min-width: 0; }
+  .friend-row { display: flex; align-items: center; gap: 2px; flex: none; }
+  .join-btn { flex: none; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius); background: transparent; color: var(--green); cursor: pointer; }
+  .join-btn:hover, .join-btn:focus-visible { background: var(--bg-2); }
   .nav-item.friend.dim { color: var(--ink-3); }
   .nav-item.friend :global(.icon) { color: var(--ink-4); }
   .nav-item.pending { height: 30px; gap: 9px; color: var(--ink-3); }

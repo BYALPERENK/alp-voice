@@ -552,3 +552,134 @@ fn backoff_doubles_with_jitter_and_caps() {
     b.reset();
     assert!(b.next() <= Duration::from_millis(1210));
 }
+
+#[test]
+fn outgoing_pace_stays_under_the_server_limits() {
+    let t0 = Instant::now();
+    let ms = |d: Duration| d.as_millis();
+    // Küçük çerçeveler: 24 tanesi beklemeden, 25. yaklaşık 125 ms.
+    let mut p = Pace::new();
+    p.all.at = t0;
+    p.large.at = t0;
+    for i in 0..24 {
+        assert_eq!(p.delay_at(100, t0), Duration::ZERO, "{i}");
+    }
+    assert_eq!(ms(p.delay_at(100, t0)), 125);
+    // Tam 4 KiB yalnızca genel kovadan; bir bayt fazlası büyük kovadan da düşer.
+    let mut p = Pace::new();
+    p.all.at = t0;
+    p.large.at = t0;
+    p.delay_at(wire::limits::FRAME, t0);
+    assert_eq!(p.large.have, PACE_LARGE.1);
+    p.delay_at(wire::limits::FRAME + 1, t0);
+    assert_eq!(p.large.have, PACE_LARGE.1 - 1.0);
+    // Büyük çerçeveler: 8 tanesi beklemeden, 9. yaklaşık 1,25 sn.
+    let mut p = Pace::new();
+    p.all.at = t0;
+    p.large.at = t0;
+    for i in 0..8 {
+        assert_eq!(p.delay_at(5000, t0), Duration::ZERO, "{i}");
+    }
+    assert_eq!(ms(p.delay_at(5000, t0)), 1250);
+    // Uzun boşluktan sonra iki kova da tam dolmuş, ama üst sınırı aşmamış olur.
+    let later = t0 + Duration::from_secs(3600);
+    assert_eq!(p.delay_at(5000, later), Duration::ZERO);
+    assert_eq!(p.all.have, PACE.1 - 1.0);
+    assert_eq!(p.large.have, PACE_LARGE.1 - 1.0);
+    // Saniyede düzenli 8 küçük çerçeve hiç beklemez; sunucunun sınırı saniyede 10.
+    let mut p = Pace::new();
+    p.all.at = t0;
+    p.large.at = t0;
+    for i in 0..200u64 {
+        assert_eq!(p.delay_at(100, t0 + Duration::from_millis(i * 125)), Duration::ZERO, "{i}");
+    }
+    const { assert!(PACE.0 < 10.0 && PACE.1 < 30.0 && PACE_LARGE.0 < 1.0 && PACE_LARGE.1 < 10.0) };
+}
+
+/// Yeniden oluşturulan bağlantı denetleyicisi öncekinin oturum numarasını alamaz (eski oturuma
+/// bağlı istek yeni bağlantıya gidemesin).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_numbers_are_unique_across_controllers() {
+    let s = server().await;
+    let seed = Seed::generate().unwrap();
+    let store = store_with(account_for(&seed, Some(&first_invite(&s.st)), "Ali"));
+    let mut first = start(store.clone(), s.port, 1);
+    first.ready().await;
+    let old = first.handle.session();
+    let old_handle = first.handle.clone();
+    first.stop().await;
+    let mut second = start(store.clone(), s.port, 1);
+    second.ready().await;
+    let new = second.handle.session();
+    assert!(old != 0 && new != 0 && new != old, "{old} {new}");
+    // Eski oturuma bağlı istek yeni denetleyiciye verilmez.
+    assert_eq!(second.handle.request_in(old, Client::RoomClear).await, Err(ReqError::NotConnected));
+    assert_eq!(old_handle.request_in(old, Client::RoomClear).await, Err(ReqError::NotConnected));
+    second.stop().await;
+}
+
+/// Hız beklemesindeki isteğin kapısı bekleme bittikten sonra sorulur; kapı hayır derse çerçeve
+/// hiç yazılmaz (sunucu sıradaki isteği alır). Bekleme test kancasıyla zorlanır; kapı çağrıldığı
+/// anda isteğin bekleme dalından çıkmış olduğu sayaçla görülür.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gate_is_asked_after_the_pace_wait_and_can_stop_the_frame() {
+    let mut f = fake().await;
+    let mut app = start_with(login_store(), f.port, 1, Timing::default());
+    let (mut ws, _) = f.session().await;
+    app.ready().await;
+    let h = app.handle.clone();
+    let seen = Arc::new(Mutex::new(None::<u64>));
+    let (s2, h2) = (seen.clone(), h.clone());
+    let gate: Gate = Box::new(move || {
+        *s2.lock().unwrap() = Some(h2.paced_for_test());
+        false
+    });
+    assert_eq!(h.paced_for_test(), 0);
+    h.force_pace_wait_for_test(200);
+    let session = h.session();
+    assert_eq!(h.request_gated(session, Client::RoomClear, Some(gate)).await, Err(ReqError::NotConnected));
+    assert_eq!(*seen.lock().unwrap(), Some(1), "the gate was asked after leaving the pace wait");
+    // Bekleme sırasında gelen çerçeveler işlenir; sunucuya giden ilk çerçeve sonraki isteğinkidir.
+    let h3 = app.handle.clone();
+    let next = tokio::spawn(async move { h3.request(Client::InviteCancel { id: [7; 32] }).await });
+    let (rid, msg) = srv_recv(&mut ws).await;
+    assert!(matches!(msg, Client::InviteCancel { .. }), "{msg:?}");
+    srv_send(&mut ws, &Server::Ok { rid }).await;
+    assert!(next.await.unwrap().is_ok());
+    app.stop().await;
+}
+
+/// Hız beklemesindeki istek beklerken gelen cevaplar işlenir (oturum döngüsü durmaz). Bekleme
+/// test kancasıyla süresiz tutulur ve elle bırakılır; zaman yalnızca takılma koruması.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn replies_are_handled_during_the_pace_wait() {
+    let mut f = fake().await;
+    let mut app = start_with(login_store(), f.port, 1, Timing::default());
+    let (mut ws, _) = f.session().await;
+    app.ready().await;
+    let h1 = app.handle.clone();
+    let first = tokio::spawn(async move { h1.request(Client::RoomClear).await });
+    let (rid1, _) = srv_recv(&mut ws).await;
+    app.handle.force_pace_wait_for_test(3_600_000);
+    let h2 = app.handle.clone();
+    let second = tokio::spawn(async move { h2.request(Client::InviteCancel { id: [8; 32] }).await });
+    let h = app.handle.clone();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while h.holding_for_test() == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("stuck: second request never held");
+    srv_send(&mut ws, &Server::Ok { rid: rid1 }).await;
+    let r = tokio::time::timeout(Duration::from_secs(10), first).await.expect("stuck: first reply");
+    assert!(r.unwrap().is_ok());
+    assert_eq!(app.handle.paced_for_test(), 0, "the reply was handled while the second request was held");
+    app.handle.release_held_for_test();
+    let (rid2, msg) = srv_recv(&mut ws).await;
+    assert!(matches!(msg, Client::InviteCancel { .. }));
+    srv_send(&mut ws, &Server::Ok { rid: rid2 }).await;
+    assert!(second.await.unwrap().is_ok());
+    assert_eq!(app.handle.paced_for_test(), 1);
+    app.stop().await;
+}

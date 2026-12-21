@@ -10,12 +10,24 @@
 //   gider; başarısızlık kullanıcıya söylenir.
 // - Kodlar (kurtarma, davet, arkadaş) yalnızca ekranda gösterilir; günlüğe, ayarlara ya da
 //   WebView depolamasına yazılmaz. Hesapla ilgili her günlük satırı `redact`ten geçer.
+// - Tek tıkla katılma olayları (`join-*`) görünümü değiştirmez: yenileme yapılmaz, doğrudan oda
+//   modülünün işleyicisine gider. SDP taşırlar; günlüğe yazılmazlar.
 
 import { errText, log } from '../log.svelte'
 import { call, inTauri, on } from '../platform'
+import { redactConn } from '../rtc/sdp'
 import { saveSettingsSoon, settings } from '../settings.svelte'
 import { errorDetail, errorText, serverErrorText } from './text'
-import { isAccountError, type AccountError, type AccountView, type Draft, type Notice, type RecoverResult } from './types'
+import {
+  isAccountError,
+  type AccountError,
+  type AccountView,
+  type Draft,
+  type JoinNotice,
+  type Notice,
+  type RecoverResult,
+  type RoomReport,
+} from './types'
 
 export interface Toast {
   id: number
@@ -84,8 +96,21 @@ function nickOf(id: string): string {
   return v?.friends.find((f) => f.account === id)?.nick ?? (v?.redeemPending?.account === id ? v.redeemPending.nick : '')
 }
 
+let joinHandler: ((n: JoinNotice) => void) | null = null
+
+/** Oda modülü katılma olaylarını alır (tek işleyici). */
+export function setJoinHandler(h: ((n: JoinNotice) => void) | null): void {
+  joinHandler = h
+}
+
+const isJoin = (n: Notice): n is JoinNotice => n.kind.startsWith('join-')
+
 /** Olay işleyici (dışa açık: testler doğrudan çağırır). */
 export function handleNotice(n: Notice): void {
+  if (isJoin(n)) {
+    joinHandler?.(n)
+    return
+  }
   switch (n.kind) {
     case 'status':
     case 'changed':
@@ -271,6 +296,44 @@ export const deleteFromServer = (code: string) => cmd<void>('account_delete_serv
 export const deleteLocal = () => cmd<void>('account_delete_local')
 
 /**
+ * Katılma komutları: sık çağrılır, görünümü değiştirmez; yenileme ve toast yok. Hata metni
+ * çağırana döner (oda ekranı gösterir). Argümanlar (SDP) günlüğe yazılmaz.
+ */
+/** YALNIZCA GELİŞTİRME VE TEST: katılma komutlarını Rust yerine bu işleve yönlendirir (uçtan uca ve
+ *  birim testlerinde sahte Rust). Sürüm derlemesinde hiçbir zaman ayarlanmaz. */
+let joinOverride: ((name: string, args?: Record<string, unknown>) => Promise<unknown>) | null = null
+export function setJoinOverride(f: typeof joinOverride): void {
+  if (import.meta.env.DEV || import.meta.env.MODE === 'test') joinOverride = f
+}
+
+/** Katılma komutları çalışır mı (uygulamada köprü hazır, ya da testte sahte Rust). */
+export function joinAvailable(): boolean {
+  return account.available || joinOverride !== null
+}
+
+async function joinCmd<T>(name: string, args?: Record<string, unknown>): Promise<Result<T>> {
+  if (!joinAvailable()) return { ok: false, error: null, text: 'Hesap özellikleri yalnızca uygulamada çalışır.' }
+  try {
+    return { ok: true, value: (joinOverride ? await joinOverride(name, args) : await call<T>(name, args)) as T }
+  } catch (e) {
+    if (isAccountError(e)) {
+      accountLog(`Hesap (${name}): ${errorDetail(e)}`)
+      return { ok: false, error: e, text: errorText(e, hasAccount()) }
+    }
+    accountLog(`Hesap (${name}): ${redactConn(errText(e))}`, 'error')
+    return { ok: false, error: null, text: 'Beklenmeyen bir hata oluştu.' }
+  }
+}
+
+export const roomReport = (report: RoomReport) => joinCmd<void>('account_room_report', { report })
+export const joinRequest = (friend: string) => joinCmd<number>('account_join_request', { friend })
+export const joinAnswer = (key: number, sdp: string) => joinCmd<void>('account_join_answer', { key, sdp })
+export const joinDecide = (key: number, accept: boolean) => joinCmd<void>('account_join_decide', { key, accept })
+export const joinOffer = (key: number, sdp: string) => joinCmd<void>('account_join_offer', { key, sdp })
+export const joinFinish = (key: number, ok: boolean, report: RoomReport | null) => joinCmd<void>('account_join_finish', { key, ok, report })
+export const joinCancel = (key: number) => joinCmd<void>('account_join_cancel', { key })
+
+/**
  * Takma adı kaydeder. Hesap varsa önce imzalı profil: reddedilirse yerel ad da değişmez
  * (odada imzalı profilden farklı ad kullanılmaz). Hesap durumu bilinmiyorsa önce beklenir.
  */
@@ -298,6 +361,8 @@ export function resetAccountForTest(): void {
   lastSeq = 0
   connectChain = Promise.resolve()
   knownWaiters = []
+  joinHandler = null
+  joinOverride = null
 }
 
 /** Test kancası: köprü varmış gibi davranır (`call` sahte olarak verilir). Hesap durumu ilk

@@ -181,7 +181,7 @@
     </section>
     <div class="banner info">
       <Icon name="info-circle" size={16} />
-      <span class="grow">Sesin bu sunucudan geçmez. Sunucu şunları görür: IP adresin, takma adın, arkadaşlıkların, çevrimiçi ve oda durumun; sunucuyu işleten kişi bu bilgileri kaydedebilir. Hesabını kurtarma koduyla sen ya da sunucunun yöneticisi silebilir.</span>
+      <span class="grow">Sesin bu sunucudan geçmez. Sunucu şunları görür: IP adresin, takma adın, arkadaşlıkların, çevrimiçi ve oda durumun; tek tıkla katılmada da bağlantı bilgin (IP adreslerin dahil) sunucudan geçer. Sunucuyu işleten kişi bu bilgileri kaydedebilir. Hesabını kurtarma koduyla sen ya da sunucunun yöneticisi silebilir.</span>
     </div>
     {#if draft.inviter}<p class="muted small">{draft.inviter.nick} hesabın açılınca arkadaş listene eklenir. Adı şimdilik davetteki gibi görünür; doğrulanınca kendi imzalı profilinden gelir.</p>{/if}
     <div class="row">

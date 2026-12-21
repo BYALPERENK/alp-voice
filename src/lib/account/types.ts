@@ -125,6 +125,49 @@ export type AccountError =
   | { code: 'store'; detail: string }
   | { code: 'internal'; detail: string }
   | { code: 'bad-input'; detail: string }
+  | { code: 'join'; reason: JoinFail }
+
+/** Tek tıkla katılma komutlarının hataları. */
+export type JoinFail = 'not-in-room' | 'no-attempt' | 'wrong-state' | 'hosting'
+
+/** Katılma kipi (Ayarlar → Hesap). Kapalıda oda arkadaşlara gösterilmez. */
+export type JoinMode = 'open' | 'ask' | 'closed'
+
+/** Denemenin bitiş nedeni; ilk dördü oda sahibinin cevabıdır. */
+export type JoinEnd =
+  | 'full'
+  | 'refused'
+  | 'closed'
+  | 'too-frequent'
+  | 'cancelled'
+  | 'timeout'
+  | 'unreachable'
+  | 'room-closed'
+  | 'room-full'
+  | 'friend-changed'
+  | 'replaced'
+  | 'failed'
+
+/** Rust'ın katılma olayları (`key`: denemenin yerel numarası). SDP'ler günlüğe yazılmaz. */
+export type JoinNotice =
+  | { kind: 'join-ask'; key: number; friend: string; nick: string }
+  | { kind: 'join-make-offer'; key: number; friend: string; nick: string }
+  | { kind: 'join-answer'; key: number; sdp: string }
+  | { kind: 'join-waiting'; key: number }
+  | { kind: 'join-offer'; key: number; sdp: string }
+  | { kind: 'join-ended'; key: number; role: 'host' | 'guest'; why: JoinEnd }
+
+/** Arayüzün oda bildirimi (`account_room_report`). */
+export interface RoomReport {
+  rev: number
+  /** Sahiplik dönemi; oda sahibi değilken `null`. */
+  instance: number | null
+  /** Odadaki kişiler, ben dahil. */
+  people: number
+  /** Kodla açılmış, kullanılmamış davetler. */
+  held: number
+  mode: JoinMode
+}
 
 export type Notice =
   | { kind: 'status'; status: Status }
@@ -139,10 +182,11 @@ export type Notice =
   | { kind: 'redeem-failed'; inviter: string; error: ServerError }
   | { kind: 'backup'; backup: Backup }
   | { kind: 'error'; message: string }
+  | JoinNotice
 
 const CODES = new Set([
   'no-account', 'account-exists', 'locked', 'bad-code', 'wrong-kind', 'wrong-server', 'own-code', 'wrong-account', 'nick', 'busy',
-  'not-found', 'not-connected', 'unknown', 'rejected', 'network', 'store', 'internal', 'bad-input',
+  'not-found', 'not-connected', 'unknown', 'rejected', 'network', 'store', 'internal', 'bad-input', 'join',
 ])
 
 /** Komut hatası köprünün `ErrorDto`'su mu (Tauri'nin kendi hataları düz metindir). */

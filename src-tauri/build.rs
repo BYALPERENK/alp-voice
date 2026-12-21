@@ -35,6 +35,13 @@ fn main() {
             "account_finish_restore",
             "account_delete_server",
             "account_delete_local",
+            "account_room_report",
+            "account_join_request",
+            "account_join_answer",
+            "account_join_decide",
+            "account_join_offer",
+            "account_join_finish",
+            "account_join_cancel",
         ]),
     ))
     .expect("tauri build betiği başarısız");

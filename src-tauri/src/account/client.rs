@@ -85,6 +85,56 @@ const REQUEST_QUEUE: usize = 64;
 const MAX_IN_FLIGHT: usize = 64;
 /// Üst katmana giden olay kuyruğunun önerilen kapasitesi.
 pub const EVENT_QUEUE: usize = 256;
+/// Giden çerçeve hızı (saniyede, art arda): sunucunun sınırlarının (saniyede 10, art arda 30;
+/// 4 KiB'tan büyük çerçevelerde saniyede 1, art arda 10) altında. Aşan bağlantıyı sunucu kapatır.
+const PACE: (f64, f64) = (8.0, 24.0);
+const PACE_LARGE: (f64, f64) = (0.8, 8.0);
+
+/// Jeton kovası; jeton yoksa borçlanır ve ne kadar beklenmesi gerektiğini söyler.
+struct Tokens {
+    rate: f64,
+    burst: f64,
+    have: f64,
+    at: Instant,
+}
+
+impl Tokens {
+    fn new((rate, burst): (f64, f64)) -> Tokens {
+        Tokens { rate, burst, have: burst, at: Instant::now() }
+    }
+
+    fn take(&mut self, now: Instant) -> Duration {
+        self.have = (self.have + now.saturating_duration_since(self.at).as_secs_f64() * self.rate).min(self.burst);
+        self.at = now;
+        self.have -= 1.0;
+        if self.have >= 0.0 { Duration::ZERO } else { Duration::from_secs_f64(-self.have / self.rate) }
+    }
+}
+
+/// Bir oturumun giden çerçeveleri için hız (sunucunun kovaları da bağlantı başınadır).
+struct Pace {
+    all: Tokens,
+    large: Tokens,
+}
+
+impl Pace {
+    fn delay_at(&mut self, len: usize, now: Instant) -> Duration {
+        let mut d = self.all.take(now);
+        if len > wire::limits::FRAME {
+            d = d.max(self.large.take(now));
+        }
+        d
+    }
+
+    fn new() -> Pace {
+        Pace { all: Tokens::new(PACE), large: Tokens::new(PACE_LARGE) }
+    }
+
+    /// Bu uzunlukta bir çerçeve için beklenecek süre (jeton ayrılmış olur).
+    fn delay(&mut self, len: usize) -> Duration {
+        self.delay_at(len, Instant::now())
+    }
+}
 
 pub type Shared = Arc<Mutex<Store>>;
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -189,18 +239,39 @@ enum Control {
     Shutdown,
 }
 
+/// Gönderime başlamadan hemen önce (hız beklemesinden sonra) sorulur; `false` ise istek
+/// gönderilmez ve `NotConnected` döner. Kısa olmalı, beklememeli.
+pub type Gate = Box<dyn Fn() -> bool + Send + Sync>;
+
 struct Request {
     msg: Client,
     /// İsteğin sıraya girdiği andaki oturum numarası.
     session: u64,
+    gate: Option<Gate>,
     reply: oneshot::Sender<Result<Server, ReqError>>,
 }
+
+/// Oturum numaraları süreç boyunca tekildir: yeniden oluşturulan bir bağlantı denetleyicisinin
+/// oturumu, öncekinin oturumuyla karıştırılamaz.
+static SESSION_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Tutamaç ile görev arasında paylaşılan sayaçlar.
 #[derive(Default)]
 struct Counters {
     /// Açık oturumun numarası; oturum yoksa 0.
     online: AtomicU64,
+    /// Test: bir sonraki isteği bu kadar milisaniye hız beklemesine sokar (0 = yok).
+    #[cfg(test)]
+    force_wait_ms: AtomicU64,
+    /// Test: hız beklemesinden çıkıp gönderime geçen istek sayısı.
+    #[cfg(test)]
+    paced: AtomicU64,
+    /// Test: hız beklemesine giren istek sayısı.
+    #[cfg(test)]
+    holding: AtomicU64,
+    /// Test: bekleyen isteği bir sonraki zamanlayıcı adımında serbest bırak.
+    #[cfg(test)]
+    release_held: std::sync::atomic::AtomicBool,
     /// Şimdiye kadarki devralma tıklaması sayısı. Bir giriş denemesi auth cevabını aldığında
     /// o ana kadarki bütün tıklamalar (kanalda bekleyenler dahil) tüketilmiş sayılır.
     takeover_clicks: AtomicU64,
@@ -258,6 +329,26 @@ impl ClientHandle {
         self.counters.online.load(Ordering::SeqCst)
     }
 
+    #[cfg(test)]
+    pub fn force_pace_wait_for_test(&self, ms: u64) {
+        self.counters.force_wait_ms.store(ms, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    pub fn paced_for_test(&self) -> u64 {
+        self.counters.paced.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub fn holding_for_test(&self) -> u64 {
+        self.counters.holding.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub fn release_held_for_test(&self) {
+        self.counters.release_held.store(true, Ordering::SeqCst);
+    }
+
     /// İsteği şu anki oturumda gönderir (uygulama kodu oturuma bağlı `request_in` kullanır).
     #[cfg(test)]
     pub async fn request(&self, msg: Client) -> Result<Server, ReqError> {
@@ -267,11 +358,16 @@ impl ClientHandle {
     /// İsteği yalnızca `session` numaralı oturumda gönderir; o oturum bittiyse `NotConnected`.
     /// Üst katman, `ready`'sini işlediği oturuma bağlı kalmak için bunu kullanır.
     pub async fn request_in(&self, session: u64, msg: Client) -> Result<Server, ReqError> {
+        self.request_gated(session, msg, None).await
+    }
+
+    /// `request_in` gibi; ayrıca gönderime başlamadan hemen önce `gate` sorulur.
+    pub async fn request_gated(&self, session: u64, msg: Client, gate: Option<Gate>) -> Result<Server, ReqError> {
         if session == 0 || session != self.session() {
             return Err(ReqError::NotConnected);
         }
         let (reply, rx) = oneshot::channel();
-        self.requests.send(Request { msg, session, reply }).await.map_err(|_| ReqError::NotConnected)?;
+        self.requests.send(Request { msg, session, gate, reply }).await.map_err(|_| ReqError::NotConnected)?;
         rx.await.unwrap_or(Err(ReqError::Unknown))
     }
 
@@ -322,6 +418,7 @@ pub fn new(store: Shared, cfg: Config, events: mpsc::Sender<Inbound>) -> (Client
         backoff,
         next_rid: 0,
         sessions: 0,
+        pace: Pace::new(),
     };
     (ClientHandle { control: control_tx, requests: requests_tx, counters, status }, ctl.run(Inbox { control, requests }))
 }
@@ -364,8 +461,9 @@ struct Ctl {
     takeover_used: u64,
     backoff: Backoff,
     next_rid: u32,
-    /// Şimdiye kadar kurulan oturum sayısı (oturum numarası).
+    /// Son kurulan oturumun numarası (süreç boyunca tekil).
     sessions: u64,
+    pace: Pace,
 }
 
 impl Ctl {
@@ -595,7 +693,7 @@ impl Ctl {
                 // Oturum `ready` üst katmana ulaşmadan açılır: `ready`'yi alan katman hemen istek
                 // gönderebilmeli. Önceki bağlantı sırasında sıraya girip gönderilmemiş istekler bu
                 // oturuma ait değil.
-                self.sessions += 1;
+                self.sessions = SESSION_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
                 inbox.reject_queued();
                 self.counters.online.store(self.sessions, Ordering::SeqCst);
                 if !self.emit(Inbound::Ready { ready, registered: registering, session: self.sessions }) {
@@ -657,10 +755,15 @@ impl Ctl {
         let t = self.cfg.timing.clone();
         let started = Instant::now();
         let session = self.sessions;
+        self.pace = Pace::new();
         let mut pending: Pending = HashMap::new();
+        // Hız sınırı yüzünden bekleyen tek istek: (istek, çerçeve, rid, gönderim anı). Beklerken
+        // gelen çerçeveler, zamanlayıcı ve kullanıcı eylemleri işlenir; yeni istek alınmaz.
+        let mut held: Option<(Request, String, u32, tokio::time::Instant)> = None;
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         let mut last_frame = Instant::now();
         let outcome = loop {
+            let held_at = held.as_ref().map(|h| h.3);
             tokio::select! {
                 frame = ws.next() => {
                     last_frame = Instant::now();
@@ -680,7 +783,15 @@ impl Ctl {
                         Some(Err(e)) => break lost(e.to_string()),
                     }
                 }
-                c = inbox.recv(pending.len() < MAX_IN_FLIGHT) => match c {
+                _ = sleep_until_opt(held_at), if held_at.is_some() => {
+                    let (req, text, rid, _) = held.take().expect("checked");
+                    #[cfg(test)]
+                    self.counters.paced.fetch_add(1, Ordering::SeqCst);
+                    if let Err(o) = self.dispatch(&mut ws, inbox, req, text, rid, &mut pending, t.request).await {
+                        break o;
+                    }
+                }
+                c = inbox.recv(pending.len() < MAX_IN_FLIGHT && held.is_none()) => match c {
                     None | Some(Cmd::Control(Control::Shutdown)) => break Outcome::Shutdown,
                     Some(Cmd::Control(Control::Enable(false))) => {
                         self.disable();
@@ -693,21 +804,39 @@ impl Ctl {
                     Some(Cmd::Request(Request { reply, session: s, .. })) if s != session => {
                         let _ = reply.send(Err(ReqError::NotConnected));
                     }
-                    Some(Cmd::Request(Request { msg, reply, .. })) => {
+                    Some(Cmd::Request(req)) => {
                         self.next_rid = self.next_rid.wrapping_add(1).max(1);
                         let rid = self.next_rid;
-                        match self.send_watching_control(&mut ws, inbox, &msg, rid, t.request).await {
-                            Ok(()) => {
-                                pending.insert(rid, (reply, Instant::now()));
+                        let text = match frame(&req.msg, Some(rid)) {
+                            Ok(t) => t,
+                            Err(e) => {
+                                let _ = req.reply.send(Err(ReqError::NotConnected));
+                                break lost(e);
                             }
-                            Err(o) => {
-                                let _ = reply.send(Err(ReqError::Unknown));
-                                break o;
-                            }
+                        };
+                        #[allow(unused_mut)]
+                        let mut wait = self.pace.delay(text.len());
+                        #[cfg(test)]
+                        {
+                            let forced = self.counters.force_wait_ms.swap(0, Ordering::SeqCst);
+                            wait = wait.max(Duration::from_millis(forced));
+                        }
+                        if !wait.is_zero() {
+                            #[cfg(test)]
+                            self.counters.holding.fetch_add(1, Ordering::SeqCst);
+                            held = Some((req, text, rid, tokio::time::Instant::now() + wait));
+                        } else if let Err(o) = self.dispatch(&mut ws, inbox, req, text, rid, &mut pending, t.request).await {
+                            break o;
                         }
                     }
                 },
                 _ = tick.tick() => {
+                    #[cfg(test)]
+                    if self.counters.release_held.swap(false, Ordering::SeqCst) {
+                        if let Some(h) = held.as_mut() {
+                            h.3 = tokio::time::Instant::now();
+                        }
+                    }
                     if last_frame.elapsed() >= t.idle {
                         break lost("no frames from server");
                     }
@@ -723,6 +852,9 @@ impl Ctl {
         for (_, (reply, _)) in pending.drain() {
             let _ = reply.send(Err(ReqError::Unknown));
         }
+        if let Some((req, ..)) = held.take() {
+            let _ = req.reply.send(Err(ReqError::NotConnected));
+        }
         inbox.reject_queued();
         let _ = tokio::time::timeout(Duration::from_secs(1), ws.close(None)).await;
         match outcome {
@@ -731,10 +863,30 @@ impl Ctl {
         }
     }
 
-    /// Bir isteği gönderir. Gönderim sürerken (sunucu okumayı bırakmışsa en çok `limit`)
-    /// kullanıcı eylemleri işlenir; yeni istekler kanalda bekler.
-    async fn send_watching_control(&mut self, ws: &mut Ws, inbox: &mut Inbox, msg: &Client, rid: u32, limit: Duration) -> Result<(), Outcome> {
-        let fut = send(ws, msg, Some(rid), limit);
+    /// Hız beklemesi bitmiş isteği gönderir: önce kapı sorulur (hayırsa gönderilmez), sonra
+    /// çerçeve yazılır ve istek cevap bekleyenlere eklenir.
+    #[allow(clippy::too_many_arguments)]
+    async fn dispatch(&mut self, ws: &mut Ws, inbox: &mut Inbox, req: Request, text: String, rid: u32, pending: &mut Pending, limit: Duration) -> Result<(), Outcome> {
+        if req.gate.as_ref().is_some_and(|g| !g()) {
+            let _ = req.reply.send(Err(ReqError::NotConnected));
+            return Ok(());
+        }
+        match self.send_watching_control(ws, inbox, text, limit).await {
+            Ok(()) => {
+                pending.insert(rid, (req.reply, Instant::now()));
+                Ok(())
+            }
+            Err(o) => {
+                let _ = req.reply.send(Err(ReqError::Unknown));
+                Err(o)
+            }
+        }
+    }
+
+    /// Hazır bir çerçeveyi gönderir. Gönderim sürerken (sunucu okumayı bırakmışsa en çok
+    /// `limit`) kullanıcı eylemleri işlenir; yeni istekler kanalda bekler.
+    async fn send_watching_control(&mut self, ws: &mut Ws, inbox: &mut Inbox, text: String, limit: Duration) -> Result<(), Outcome> {
+        let fut = send_text(ws, text, limit);
         tokio::pin!(fut);
         loop {
             tokio::select! {
@@ -810,12 +962,27 @@ async fn connect(t: &Target) -> Result<Ws, String> {
     Ok(ws)
 }
 
-async fn send(ws: &mut Ws, msg: &Client, rid: Option<u32>, limit: Duration) -> Result<(), String> {
+async fn sleep_until_opt(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
+fn frame(msg: &Client, rid: Option<u32>) -> Result<String, String> {
     let mut v = serde_json::to_value(msg).map_err(|e| e.to_string())?;
     if let Some(rid) = rid {
         v["rid"] = rid.into();
     }
-    match tokio::time::timeout(limit, ws.send(Message::Text(v.to_string().into()))).await {
+    Ok(v.to_string())
+}
+
+async fn send(ws: &mut Ws, msg: &Client, rid: Option<u32>, limit: Duration) -> Result<(), String> {
+    send_text(ws, frame(msg, rid)?, limit).await
+}
+
+async fn send_text(ws: &mut Ws, text: String, limit: Duration) -> Result<(), String> {
+    match tokio::time::timeout(limit, ws.send(Message::Text(text.into()))).await {
         Ok(Ok(())) => Ok(()),
         Ok(Err(e)) => Err(e.to_string()),
         Err(_) => Err("send timed out".into()),

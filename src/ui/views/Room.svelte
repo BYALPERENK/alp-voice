@@ -10,7 +10,9 @@
   import { clock } from '../clock.svelte'
   import { hhmmss, initials } from '../format'
   import { openSettings } from '../ui.svelte'
+  import { account } from '../../lib/account/account.svelte'
   import InvitePanel from './InvitePanel.svelte'
+  import JoinModePicker from './JoinModePicker.svelte'
   import LeaveDialog from './LeaveDialog.svelte'
   import MemberCard from './MemberCard.svelte'
 
@@ -34,6 +36,12 @@
         <h1>Oda</h1>
         <p class="muted small">{count}/{MAX_ROOM_SIZE} kişi · {hhmmss(clock.now - room.startedAt)}</p>
       </div>
+      {#if room.isHost && account.view?.state.kind === 'ready'}
+        <div class="friends-mode" title="Arkadaşların odana katılması">
+          <span class="muted small">Arkadaşlar:</span><JoinModePicker compact />
+          {#if room.reportIssue}<span class="warn small" role="status">Ayar sunucuya iletilemedi; yeniden deneniyor.</span>{/if}
+        </div>
+      {/if}
       {#if room.isHost && !showPanel && canInvite()}
         <button class="btn primary" onclick={openInvite}><Icon name="user-plus" size={16} />Davet et</button>
       {/if}
@@ -148,6 +156,8 @@
   .room { position: relative; height: 100%; display: flex; min-height: 0; }
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 22px 26px 18px; gap: 14px; }
   .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .friends-mode { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+  .friends-mode .warn { color: var(--yellow); }
   .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; align-content: start; overflow-y: auto; min-height: 0; }
   .me { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: var(--radius-lg); background: var(--bg-2); border: 1px solid var(--line); transition: border-color var(--dur), box-shadow var(--dur); min-width: 0; }
   .me.speaking { border-color: var(--green); box-shadow: 0 0 0 1px var(--green) inset; }

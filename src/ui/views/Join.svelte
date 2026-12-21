@@ -17,7 +17,15 @@
 
   <h1>{nick} kişisinin odasına katıl</h1>
 
-  {#if room.joinStep === 'preparing'}
+  {#if room.join.via === 'friend'}
+    <div class="wait" role="status">
+      <span class="spinner"></span>
+      {#if room.joinStep === 'preparing'}Mikrofon açılıyor…
+      {:else if room.joinStep === 'requesting'}{nick} kişisinden yanıt bekleniyor…
+      {:else if room.joinStep === 'asking'}Katılma isteğin {nick} kişisinin onayını bekliyor.
+      {:else}{nick} kişisine bağlanılıyor…{/if}
+    </div>
+  {:else if room.joinStep === 'preparing'}
     <div class="wait"><span class="spinner"></span>Mikrofon açılıyor ve ağ adreslerin toplanıyor…</div>
   {:else}
     <section class="body">

@@ -38,6 +38,13 @@
     "allow-account-recover",
     "allow-account-finish-restore",
     "allow-account-delete-server",
-    "allow-account-delete-local"
+    "allow-account-delete-local",
+    "allow-account-room-report",
+    "allow-account-join-request",
+    "allow-account-join-answer",
+    "allow-account-join-decide",
+    "allow-account-join-offer",
+    "allow-account-join-finish",
+    "allow-account-join-cancel"
   ]
 }

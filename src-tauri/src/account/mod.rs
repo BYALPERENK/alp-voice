@@ -7,6 +7,7 @@ pub mod client;
 pub mod flows;
 pub mod friends;
 pub mod ipc;
+pub mod join;
 pub mod machine;
 pub mod store;
 #[cfg(test)]

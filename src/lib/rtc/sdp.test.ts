@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_REMOTE_CANDIDATES, SdpError, checkRemoteSdp, refreshCandidate, remoteCandidates } from './sdp'
+import { MAX_REMOTE_CANDIDATES, SdpError, checkRemoteSdp, redactConn, refreshCandidate, remoteCandidates } from './sdp'
 
 const BASE = [
   'v=0',
@@ -98,5 +98,27 @@ describe('remoteCandidates', () => {
   it('foundation yenilenir, gerisi aynı kalır', () => {
     const c = remoteCandidates(sdp)[1].candidate
     expect(refreshCandidate(c, 77)).toBe(c.replace('candidate:2 ', 'candidate:77 '))
+  })
+})
+
+describe('redactConn', () => {
+  it('removes SDP lines, addresses and mDNS names from error text', () => {
+    const e =
+      "Failed to execute 'setRemoteDescription': Failed to parse SessionDescription. a=candidate:1 1 udp 2122260223 192.168.1.20 54321 typ host Invalid SDP line."
+    const r = redactConn(e)
+    expect(r).not.toContain('192.168.1.20')
+    expect(r).not.toContain('candidate')
+    expect(r).toContain('[sdp]')
+    expect(redactConn('peer 2001:db8::1 and 10.0.0.5 failed')).toBe('peer [adres] and [adres] failed')
+    expect(redactConn('host 0a1b2c3d-1111-2222-3333-444455556666.local')).toBe('host [adres]')
+    expect(redactConn('a=ice-pwd:secret')).toBe('[sdp]')
+    for (const a of ['fe80::1', '::1', '2001:db8:1::1234:5678', 'fe80::1%eth0', '::ffff:192.0.2.1', '2001:0db8:0000:0000:0000:0000:0000:0001', '1:2:3:4:5:6:7::', '::ffff:10.0.0.5']) {
+      expect(redactConn(`x ${a} y`), a).toBe('x [adres] y')
+    }
+    expect(redactConn('my-pc.local')).toBe('[adres]')
+  })
+
+  it('keeps ordinary messages', () => {
+    expect(redactConn("Karşı tarafın bağlantı bilgisi geçersiz (başlık).")).toBe("Karşı tarafın bağlantı bilgisi geçersiz (başlık).")
   })
 })

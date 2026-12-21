@@ -35,8 +35,10 @@ use zeroize::Zeroizing;
 
 use super::client::{Status, Stop, Target};
 use super::flows::{
-    AccountState, BackupState, DraftView, FlowError, Flows, FriendView, InviteView, Notice, Options, RecoverOutcome, RestoreChoice, View,
+    AccountState, BackupState, DraftView, FlowError, Flows, FriendView, InviteView, JoinFail, Notice, Options, RecoverOutcome, RestoreChoice,
+    View,
 };
+use super::join::{self, End, Mode, Report, Role};
 use super::machine;
 use super::store::{Id, InviteKind, LockReason, Store};
 
@@ -49,6 +51,8 @@ const MAX_CODE_LEN: usize = 4096;
 const MAX_NICK_LEN: usize = 256;
 /// 32 baytlık kimliğin dolgusuz base64url uzunluğu.
 const ID_LEN: usize = 43;
+/// Arayüzden gelen SDP'nin üst sınırı (protokolün sınırı daha dardır: `join::MAX_SDP`).
+const MAX_SDP_LEN: usize = 64 * 1024;
 
 /// Tauri durumu: uygulama boyunca tek akış katmanı.
 pub struct AccountIpc {
@@ -415,6 +419,28 @@ pub enum ErrorDto {
     Internal { detail: String },
     /// Arayüzden gelen argüman geçersiz (ör. bozuk kimlik).
     BadInput { detail: String },
+    /// Tek tıkla katılma komutu yapılamadı.
+    Join { reason: JoinFailDto },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum JoinFailDto {
+    NotInRoom,
+    NoAttempt,
+    WrongState,
+    Hosting,
+}
+
+impl From<JoinFail> for JoinFailDto {
+    fn from(f: JoinFail) -> Self {
+        match f {
+            JoinFail::NotInRoom => JoinFailDto::NotInRoom,
+            JoinFail::NoAttempt => JoinFailDto::NoAttempt,
+            JoinFail::WrongState => JoinFailDto::WrongState,
+            JoinFail::Hosting => JoinFailDto::Hosting,
+        }
+    }
 }
 
 impl From<FlowError> for ErrorDto {
@@ -437,6 +463,7 @@ impl From<FlowError> for ErrorDto {
             FlowError::Network(d) => ErrorDto::Network { detail: d },
             FlowError::Store(d) => ErrorDto::Store { detail: d },
             FlowError::Internal(d) => ErrorDto::Internal { detail: d },
+            FlowError::Join(f) => ErrorDto::Join { reason: f.into() },
         }
     }
 }
@@ -456,6 +483,81 @@ pub enum NoticeDto {
     RedeemFailed { inviter: String, error: ErrorCode },
     Backup { backup: BackupDto },
     Error { message: String },
+    /// Sahip: "bana sor" kipinde biri katılmak istiyor.
+    JoinAsk { key: u64, friend: String, nick: String },
+    /// Sahip: bu arkadaş için teklif hazırla (`account_join_offer`). `nick`: listedeki ad.
+    JoinMakeOffer { key: u64, friend: String, nick: String },
+    /// Sahip: doğrulanmış cevap.
+    JoinAnswer { key: u64, sdp: String },
+    /// Katılan: sahibe soruluyor.
+    JoinWaiting { key: u64 },
+    /// Katılan: doğrulanmış teklif; cevap hazırla (`account_join_answer`).
+    JoinOffer { key: u64, sdp: String },
+    JoinEnded { key: u64, role: JoinRoleDto, why: JoinEndDto },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum JoinRoleDto {
+    Host,
+    Guest,
+}
+
+/// Denemenin bitiş nedeni; `full` / `refused` / `closed` / `too-frequent` sahibin cevabıdır.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum JoinEndDto {
+    Full,
+    Refused,
+    Closed,
+    TooFrequent,
+    Cancelled,
+    Timeout,
+    Unreachable,
+    RoomClosed,
+    RoomFull,
+    FriendChanged,
+    Replaced,
+    Failed,
+}
+
+impl From<End> for JoinEndDto {
+    fn from(e: End) -> Self {
+        use alp_protocol::join::Refusal;
+        match e {
+            End::Refused(Refusal::Full) => JoinEndDto::Full,
+            End::Refused(Refusal::Refused) => JoinEndDto::Refused,
+            End::Refused(Refusal::Closed) => JoinEndDto::Closed,
+            End::Refused(Refusal::TooFrequent) => JoinEndDto::TooFrequent,
+            End::Cancelled => JoinEndDto::Cancelled,
+            End::Timeout => JoinEndDto::Timeout,
+            End::Unreachable => JoinEndDto::Unreachable,
+            End::Closed => JoinEndDto::RoomClosed,
+            End::Full => JoinEndDto::RoomFull,
+            End::FriendChanged => JoinEndDto::FriendChanged,
+            End::Replaced => JoinEndDto::Replaced,
+            End::Failed => JoinEndDto::Failed,
+        }
+    }
+}
+
+fn join_notice(event: &join::Event, nick: &Option<String>) -> NoticeDto {
+    let nick = || nick.clone().unwrap_or_default();
+    match event {
+        join::Event::Ask { key, friend } => NoticeDto::JoinAsk { key: *key, friend: id_text(friend), nick: nick() },
+        join::Event::MakeOffer { key, friend } => NoticeDto::JoinMakeOffer { key: *key, friend: id_text(friend), nick: nick() },
+        join::Event::Answer { key, sdp } => NoticeDto::JoinAnswer { key: *key, sdp: sdp.clone() },
+        join::Event::Waiting { key } => NoticeDto::JoinWaiting { key: *key },
+        join::Event::Offer { key, sdp } => NoticeDto::JoinOffer { key: *key, sdp: sdp.clone() },
+        join::Event::Ended { key, role, why } => NoticeDto::JoinEnded {
+            key: *key,
+            role: match role {
+                Role::Host => JoinRoleDto::Host,
+                Role::Guest => JoinRoleDto::Guest,
+            },
+            why: (*why).into(),
+        },
+    }
 }
 
 impl From<&Notice> for NoticeDto {
@@ -473,6 +575,7 @@ impl From<&Notice> for NoticeDto {
             Notice::RedeemFailed { inviter, code } => NoticeDto::RedeemFailed { inviter: id_text(inviter), error: *code },
             Notice::Backup(b) => NoticeDto::Backup { backup: b.into() },
             Notice::Error(m) => NoticeDto::Error { message: m.clone() },
+            Notice::Join { event, nick } => join_notice(event, nick),
         }
     }
 }
@@ -513,6 +616,37 @@ fn checked_nick(nick: &str) -> Result<&str, ErrorDto> {
         return Err(ErrorDto::Nick);
     }
     Ok(nick)
+}
+
+
+/// Arayüzün oda bildirimi.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReportDto {
+    pub rev: u64,
+    /// Sahiplik dönemi; oda sahibi değilken `null`.
+    pub instance: Option<u64>,
+    pub people: u8,
+    pub held: u8,
+    /// `open` / `ask` / `closed`.
+    pub mode: String,
+}
+
+impl ReportDto {
+    fn checked(&self) -> Result<Report, ErrorDto> {
+        let bad = |d: &str| ErrorDto::BadInput { detail: d.into() };
+        let mode = match self.mode.as_str() {
+            "open" => Mode::Open,
+            "ask" => Mode::Ask,
+            "closed" => Mode::Closed,
+            _ => return Err(bad("invalid join mode")),
+        };
+        let max = join::MAX_ROOM as u8;
+        if self.rev == 0 || self.people.saturating_add(self.held) > max || (self.instance.is_some() && self.people == 0) {
+            return Err(bad("invalid room report"));
+        }
+        Ok(Report { rev: self.rev, instance: self.instance, people: self.people, held: self.held, mode })
+    }
 }
 
 fn parse_kind(text: &str) -> Result<InviteKind, ErrorDto> {
@@ -622,6 +756,54 @@ impl AccountIpc {
         Ok(self.flows.finish_restore(parse_choice(choice)?, backup)?)
     }
 
+    pub fn room_report(&self, r: &ReportDto) -> R<()> {
+        Ok(self.flows.room_report(r.checked()?)?)
+    }
+
+    pub fn join_request(&self, friend: &str) -> R<u64> {
+        Ok(self.flows.join_request(parse_id(friend)?)?)
+    }
+
+    /// Çok uzun SDP denemeyi de bitirir (arayüz ayrıca iptal etmek zorunda kalmaz).
+    fn sdp_or_cancel(&self, key: u64, sdp: String) -> R<String> {
+        if sdp.len() > MAX_SDP_LEN {
+            self.flows.join_cancel(key);
+            return Err(ErrorDto::BadInput { detail: "sdp is too long".into() });
+        }
+        Ok(sdp)
+    }
+
+    pub fn join_answer(&self, key: u64, sdp: String) -> R<()> {
+        let sdp = self.sdp_or_cancel(key, sdp)?;
+        Ok(self.flows.join_answer(key, sdp)?)
+    }
+
+    pub fn join_decide(&self, key: u64, accept: bool) -> R<()> {
+        Ok(self.flows.join_decide(key, accept)?)
+    }
+
+    pub fn join_offer(&self, key: u64, sdp: String) -> R<()> {
+        let sdp = self.sdp_or_cancel(key, sdp)?;
+        Ok(self.flows.join_offer(key, sdp)?)
+    }
+
+    /// Deneme arayüzde bitti. Başarı: sahipte odaya alındı (yeni sayılarla), katılanda karşılandı
+    /// (sayısız). Başarısızlık: karşı tarafa iptal.
+    pub fn join_finish(&self, key: u64, ok: bool, report: Option<&ReportDto>) -> R<()> {
+        if !ok {
+            self.flows.join_cancel(key);
+            return Ok(());
+        }
+        match report {
+            Some(r) => Ok(self.flows.join_admitted(key, r.checked()?)?),
+            None => Ok(self.flows.join_joined(key)?),
+        }
+    }
+
+    pub fn join_cancel(&self, key: u64) {
+        self.flows.join_cancel(key);
+    }
+
     pub async fn delete_server(&self, code: &SecretInput) -> R<()> {
         Ok(self.flows.delete_from_server(code.checked()?).await?)
     }
@@ -716,6 +898,13 @@ pub const COMMANDS: &[&str] = &[
     "account_finish_restore",
     "account_delete_server",
     "account_delete_local",
+    "account_room_report",
+    "account_join_request",
+    "account_join_answer",
+    "account_join_decide",
+    "account_join_offer",
+    "account_join_finish",
+    "account_join_cancel",
 ];
 
 #[tauri::command]
@@ -823,3 +1012,39 @@ pub async fn account_delete_local(st: St<'_>) -> R<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[tauri::command]
+pub async fn account_room_report(st: St<'_>, report: ReportDto) -> R<()> {
+    st.room_report(&report)
+}
+
+#[tauri::command]
+pub async fn account_join_request(st: St<'_>, friend: String) -> R<u64> {
+    st.join_request(&friend)
+}
+
+#[tauri::command]
+pub async fn account_join_answer(st: St<'_>, key: u64, sdp: String) -> R<()> {
+    st.join_answer(key, sdp)
+}
+
+#[tauri::command]
+pub async fn account_join_decide(st: St<'_>, key: u64, accept: bool) -> R<()> {
+    st.join_decide(key, accept)
+}
+
+#[tauri::command]
+pub async fn account_join_offer(st: St<'_>, key: u64, sdp: String) -> R<()> {
+    st.join_offer(key, sdp)
+}
+
+#[tauri::command]
+pub async fn account_join_finish(st: St<'_>, key: u64, ok: bool, report: Option<ReportDto>) -> R<()> {
+    st.join_finish(key, ok, report.as_ref())
+}
+
+#[tauri::command]
+pub async fn account_join_cancel(st: St<'_>, key: u64) -> R<()> {
+    st.join_cancel(key);
+    Ok(())
+}

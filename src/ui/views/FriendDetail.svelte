@@ -2,6 +2,7 @@
   import { account, confirmFriend, removeFriend, toast } from '../../lib/account/account.svelte'
   import { friendStatus, shortId } from '../../lib/account/text'
   import { MAX_ROOM_SIZE } from '../../lib/call/protocol'
+  import { friendJoinBlock, joinFriend } from '../../lib/call/room.svelte'
   import Icon from '../Icon.svelte'
   import { ui } from '../ui.svelte'
 
@@ -34,6 +35,15 @@
       if (stillOn(id)) ui.view = 'main'
     } else if (stillOn(id)) error = r.text
     else toast(`${nick} çıkarılamadı: ${r.text}`, 'error')
+  }
+
+  const block = $derived(friend ? friendJoinBlock(friend) : null)
+
+  async function join() {
+    if (!friend || block) return
+    const { account: id, nick } = friend
+    ui.view = 'main'
+    await joinFriend(id, nick)
   }
 
   async function confirm() {
@@ -91,6 +101,10 @@
           <b>Bir odada</b>
           <p class="muted small">{friend.room.count}/{MAX_ROOM_SIZE} kişi · {friend.room.mode === 'open' ? 'arkadaşlar doğrudan katılabilir' : 'katılmak için oda sahibine sorulur'}</p>
         </div>
+        <div class="join">
+          <button class="btn primary" onclick={join} disabled={!!block} aria-describedby={block ? 'join-block' : undefined}><Icon name="login-2" size={16} />{friend.room.mode === 'open' ? 'Katıl' : 'Katılmak iste'}</button>
+          {#if block}<span id="join-block" class="muted small">{block}</span>{/if}
+        </div>
       {:else}
         <span class="dot {friend.online && friend.mutual ? 'green' : 'none'}"></span>
         <div class="grow"><b>{friend.online && friend.mutual ? 'Çevrimiçi' : 'Çevrimdışı'}</b></div>
@@ -121,9 +135,10 @@
   .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .strong { color: var(--yellow); }
   .status { display: flex; align-items: center; gap: 12px; }
-  .status :global(.icon) { color: var(--green); }
+  .status > :global(.icon) { color: var(--green); }
   .status b { font-weight: 600; }
   .grow { flex: 1; min-width: 0; }
   .danger-zone { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
   .row { display: flex; gap: 8px; }
+  .join { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 220px; text-align: right; }
 </style>

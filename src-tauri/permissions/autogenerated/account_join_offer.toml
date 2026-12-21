@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-join-offer"
+description = "Enables the account_join_offer command without any pre-configured scope."
+commands.allow = ["account_join_offer"]
+
+[[permission]]
+identifier = "deny-account-join-offer"
+description = "Denies the account_join_offer command without any pre-configured scope."
+commands.deny = ["account_join_offer"]

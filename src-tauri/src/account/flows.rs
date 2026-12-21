@@ -1,5 +1,5 @@
-//! Hesap akışları (UYELIK §3–§5, §7): hesap açma, davet, kanıt doğrulama, arkadaş kodu, ad
-//! değiştirme, arkadaş çıkarma, liste yedeği, kurtarma, silme. Arayüz (3e) yalnızca bu
+//! Hesap akışları (UYELIK §3–§7): hesap açma, davet, kanıt doğrulama, arkadaş kodu, ad
+//! değiştirme, arkadaş çıkarma, liste yedeği, kurtarma, silme, oda bildirimi ve tek tıkla katılma. Arayüz (3e) yalnızca bu
 //! katmanı çağırır; Tauri türü içermez.
 //!
 //! Kurallar:
@@ -20,7 +20,18 @@
 //! - **Hesap yaşam döngüsü işlemleri** (açma, yeniden kayıt, kurtarma, geri yükleme, silme,
 //!   bilgisayar sorusu) birbirini dışlar.
 //! - Olay işleyici ağ cevabı beklemez (bağlantı katmanının olay kuyruğu dolarsa bağlantı düşer).
-//! - Kilit sırası: önce depo, sonra `live`; `live` tutulurken depo kilitlenmez.
+//! - Kilit sırası: önce depo, sonra `live`, en son `joins`; sonrakiler tutulurken öncekiler kilitlenmez.
+//! - **Katılma** (UYELIK §6): durum makinesi [`join`] modülündedir. Her geçiş [`Inner::with_joins`]
+//!   ile depo → live → joins kilitleri altında yapılır: süren her denemenin karşı tarafı o an hâlâ
+//!   onaylı ve denemenin açıldığı sertifikayla sabitlenmiş arkadaş mı, deneme şu anki sunucu
+//!   oturumunda mı açıldı diye yeniden denetlenir (değilse deneme biter), geçiş uygulanır
+//!   ve çıktılar kilitler bırakılmadan yayımlanır: olaylar bildirim kanalına, mesajlar sınırlı
+//!   gönderim sırasına (ikisi de beklemez; olaylar geçiş sırasıyla görülür).
+//!   Gelen mesaj yalnızca sabitlenmiş sertifikayla doğrulanırsa ve doğrulamadan sonra o sertifika
+//!   hâlâ geçerliyse işlenir; sunucunun mesajla verdiği sertifika kullanılmaz. Gönderim sırası
+//!   mesajı ancak üretildiği oturumda ve hesapla, denemeye bağlıysa deneme hâlâ sürüyorken gönderir;
+//!   bu son denetim bağlantı katmanında, hız beklemesinden sonra, çerçeve yazılmadan hemen önce
+//!   yapılır (`client::Gate`). Oturum numaraları süreç boyunca tekildir.
 //!
 //! Kötü sunucu boş klasöre kurtarmada eski (ama geçerli) bir sertifika ya da eski bir liste
 //! yedeği verebilir; bunu bağımsız bir kaynak olmadan saptamak mümkün değil (UYELIK §2). Arayüz
@@ -28,8 +39,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
 use alp_protocol::bind::{self, BindInput};
 use alp_protocol::cert::Cert;
@@ -37,6 +48,7 @@ use alp_protocol::code::{self, CodeKind, InviteCode, Inviter};
 use alp_protocol::keys::{self, InviteSecret, Seed};
 use alp_protocol::profile::Profile;
 use alp_protocol::recovery;
+use alp_protocol::sign::{self, Sig};
 use alp_protocol::wire::{self, Client, ErrorCode, FriendInfo, InviteStatus, Ready, RoomInfo, Server};
 use ed25519_dalek::SigningKey;
 use tokio::sync::{Notify, mpsc, watch};
@@ -45,6 +57,7 @@ use zeroize::Zeroizing;
 
 use super::client::{self, ClientHandle, Config, Inbound, ReqError, Status, Stop, Target, Timing};
 use super::friends::{self, ProofResult, Restored};
+use super::join::{self, End, JoinError, Joins, Key, Out, Report};
 use super::machine;
 use super::store::{
     AccountFile, Friend, Id, InviteKind, LockReason, MAX_FRIENDS, Machines, OwnInvite, PendingRedeem, PendingRegister, SCHEMA,
@@ -106,6 +119,8 @@ pub enum Notice {
     RedeemFailed { inviter: Id, code: ErrorCode },
     /// Kurtarmadan sonra sunucudaki liste yedeğinin durumu ([`Flows::finish_restore`]).
     Backup(BackupState),
+    /// Tek tıkla katılma olayı. `nick`: sahibin olaylarında (soru, teklif) arkadaşın listedeki adı.
+    Join { event: join::Event, nick: Option<String> },
     Error(String),
 }
 
@@ -141,6 +156,29 @@ pub enum FlowError {
     Network(String),
     Store(String),
     Internal(String),
+    Join(JoinFail),
+}
+
+/// Tek tıkla katılma komutlarının hataları.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinFail {
+    /// Arkadaş şu an katılınabilir bir odada değil (ya da çevrimdışı, karşılıklı değil, onaysız).
+    NotInRoom,
+    /// Deneme bitti ya da hiç olmadı.
+    NoAttempt,
+    /// Deneme bu işi beklemiyor.
+    WrongState,
+    /// Oda sahibiyken başka odaya katılınamaz.
+    Hosting,
+}
+
+fn join_err(e: JoinError) -> FlowError {
+    match e {
+        JoinError::NoAttempt => FlowError::Join(JoinFail::NoAttempt),
+        JoinError::WrongState => FlowError::Join(JoinFail::WrongState),
+        JoinError::Hosting => FlowError::Join(JoinFail::Hosting),
+        JoinError::Random => FlowError::Internal("random source failed".into()),
+    }
 }
 
 fn store_err(e: StoreError) -> FlowError {
@@ -301,6 +339,38 @@ struct Running {
     pump: JoinHandle<()>,
     sync: JoinHandle<()>,
     backup: JoinHandle<()>,
+    room: JoinHandle<()>,
+}
+
+/// Gönderim sırasındaki bir katılma mesajı.
+struct Outgoing {
+    session: u64,
+    account: Id,
+    to: Id,
+    key: Option<Key>,
+    body: Vec<u8>,
+}
+
+/// Gönderim sırasının sınırı; dolarsa denemeye bağlı mesajın denemesi biter.
+const JOIN_SEND_QUEUE: usize = 64;
+
+/// Geçişe verilen, kilitler altındaki bağlam.
+struct JoinCtx<'a> {
+    file: Option<&'a AccountFile>,
+    live: &'a Live,
+    session: u64,
+}
+
+/// Arkadaşın katılmada kullanılabilecek sabitlenmiş sertifikası: listede, onaylı, sertifikası
+/// kayıtlı ve kaydın nesliyle aynı.
+fn join_cert(a: &AccountFile, id: &Id) -> Option<Cert> {
+    let f = a.friend(id).filter(|f| f.confirmed)?;
+    let cert = Cert::parse(f.cert.as_deref()?).ok()?;
+    (cert.account() == id && cert.generation() == f.generation).then_some(cert)
+}
+
+fn pin_of(c: &Cert) -> join::Pin {
+    keys::sha256(c.raw())
 }
 
 #[cfg(test)]
@@ -318,6 +388,20 @@ pub struct Hooks {
     pub log: Mutex<Vec<&'static str>>,
     /// Eşitleyicinin geçici hata sınırında bıraktığı oturum sayısı.
     pub gave_up: std::sync::atomic::AtomicU32,
+    /// Gelen katılma mesajının imzası doğrulandıktan sonra, geçişten önce bir kez çağrılır (yarış testleri).
+    pub after_verify: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Katılma gönderim sırası durur (kuyruktaki mesajlar bekler).
+    pub pause_join_send: AtomicBool,
+    /// Geçersiz olduğu için gönderilmeyen katılma mesajları (imzadan önceki denetim).
+    pub join_dropped: AtomicU64,
+    /// Bağlantı katmanındaki son kapının reddettiği katılma mesajları.
+    pub gate_rejected: AtomicU64,
+    /// Sıraya girmiş ama gönderimi henüz bitmemiş katılma mesajları (kanalda ya da işlenmekte).
+    pub join_inflight: std::sync::atomic::AtomicUsize,
+    /// İmzadan sonra, bağlantı katmanına verilmeden önce bir kez çağrılır.
+    pub before_request: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Sıfır değilse gönderim sırası bu kadar mesajda dolu sayılır.
+    pub join_queue_limit: std::sync::atomic::AtomicUsize,
 }
 
 struct Inner {
@@ -338,6 +422,9 @@ struct Inner {
     lifecycle: tokio::sync::Mutex<()>,
     sync_kick: Notify,
     backup_kick: Notify,
+    joins: Mutex<Joins>,
+    join_send: mpsc::Sender<Outgoing>,
+    room_kick: Notify,
     #[cfg(test)]
     hooks: Hooks,
 }
@@ -449,9 +536,188 @@ impl Inner {
         let _ = self.notices.send(n);
     }
 
+    fn joins(&self) -> MutexGuard<'_, Joins> {
+        self.joins.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Bir katılma geçişi (bkz. modül belgesi). Depo, live ve joins kilitleri altında: önce süren
+    /// denemelerin karşı tarafları yeniden denetlenir (çıkarılan, onayı kalkan ya da nesli değişen
+    /// arkadaşın denemesi biter), sonra `f` uygulanır, çıktılar kilitler bırakılmadan kuyruğa girer.
+    /// `f` ağ beklemez, depoya yazmaz.
+    fn with_joins<R>(&self, f: impl FnOnce(&mut Joins, &JoinCtx, Instant, &mut Vec<Out>) -> R) -> R {
+        let st = self.store();
+        self.joins_under(&st, f)
+    }
+
+    /// [`Inner::with_joins`]; depo kilidi çağıran tarafından tutuluyor (ör. yazımdan hemen sonra).
+    fn joins_under<R>(&self, st: &Store, f: impl FnOnce(&mut Joins, &JoinCtx, Instant, &mut Vec<Out>) -> R) -> R {
+        let live = self.live();
+        let mut j = self.joins();
+        let file: Option<&AccountFile> = match st.state() {
+            State::Ready(a) => Some(a),
+            _ => None,
+        };
+        let now = Instant::now();
+        let mut out = vec![];
+        // `synced` yalnızca depo kilidi altında değişir: oturum geçişle tutarlıdır.
+        let session = self.synced.load(Ordering::SeqCst);
+        for (key, peer, pin, at) in j.attempts() {
+            if !file.and_then(|a| join_cert(a, &peer)).is_some_and(|c| pin_of(&c) == pin) {
+                j.end_key(key, End::FriendChanged, &mut out);
+            } else if at != session {
+                // Deneme başka bir sunucu oturumunda açıldı: mesajları o oturuma aitti.
+                j.end_key(key, End::Unreachable, &mut out);
+            }
+        }
+        let ctx = JoinCtx { file, live: &live, session };
+        let r = f(&mut j, &ctx, now, &mut out);
+        let account = file.map(|a| a.account);
+        let mut queue: std::collections::VecDeque<Out> = out.into();
+        while let Some(o) = queue.pop_front() {
+            match o {
+                Out::Event(event) => {
+                    let nick = match &event {
+                        join::Event::Ask { friend, .. } | join::Event::MakeOffer { friend, .. } => file.and_then(|a| a.friend(friend)).map(|f| f.nick.clone()),
+                        _ => None,
+                    };
+                    self.notify(Notice::Join { event, nick });
+                }
+                Out::Send { to, key, body } => {
+                    #[cfg(test)]
+                    let limit = self.hooks.join_queue_limit.load(Ordering::SeqCst);
+                    #[cfg(test)]
+                    let account = if limit > 0 && self.hooks.join_inflight.load(Ordering::SeqCst) >= limit { None } else { account };
+                    let queued = match account {
+                        Some(account) if ctx.session != 0 => self.join_send.try_send(Outgoing { session: ctx.session, account, to, key, body }).is_ok(),
+                        _ => false,
+                    };
+                    #[cfg(test)]
+                    if queued {
+                        self.hooks.join_inflight.fetch_add(1, Ordering::SeqCst);
+                    }
+                    // Gönderilemeyen bağlı mesajın denemesi biter; bitiş çıktıları da sırayla yayımlanır.
+                    if let (false, Some(k)) = (queued, key) {
+                        let mut more = vec![];
+                        j.on_send_failed(k, now, &mut more);
+                        queue.extend(more);
+                    }
+                }
+            }
+        }
+        r
+    }
+
+    /// Bir arkadaşla süren denemeler biter (sunucunun gösterim bilgisine göre: artık karşılıklı ya
+    /// da çevrimiçi değil). Yetki için değil, boşuna beklememek için.
+    fn end_join_friend(&self, id: &Id) {
+        self.with_joins(|j, _, _, out| j.end_friend(id, End::FriendChanged, out));
+    }
+
+    /// Gelen `MSG`: sabitlenmiş sertifikayla kilitsiz doğrulanır; geçiş, aynı sertifika hâlâ
+    /// sabitliyse uygulanır (arada arkadaş çıkarıldıysa ya da anahtarı yenilendiyse düşer).
+    fn on_msg(&self, from: Id, body: &[u8], sig: &Sig) {
+        let ctx = self.read(|a| Some((join_cert(a, &from)?, a.server_addr()?, a.account)));
+        let Ok(Some((cert, addr, me))) = ctx else { return };
+        if sign::verify_msg(&cert, &addr, &me, body, sig).is_err() {
+            return;
+        }
+        #[cfg(test)]
+        if let Some(h) = self.hooks.after_verify.lock().unwrap().take() {
+            h();
+        }
+        self.with_joins(|j, c, now, out| {
+            let Some(a) = c.file else { return };
+            if a.account != me || a.server_addr().is_none_or(|x| x.as_bytes() != addr.as_bytes()) {
+                return;
+            }
+            if c.session == 0 || join_cert(a, &from).is_none_or(|p| p.raw() != cert.raw()) {
+                return;
+            }
+            j.on_message(from, pin_of(&cert), c.session, body, now, out);
+        });
+    }
+
+    /// Denemeye bağlı mesaj ulaşmadı.
+    fn join_send_failed(&self, key: Key) {
+        self.with_joins(|j, _, now, out| j.on_send_failed(key, now, out));
+    }
+
+    /// Gönderim hâlâ geçerli mi: aynı oturum ve hesap; denemeye bağlıysa deneme (yetki, oturum
+    /// ve süre denetiminden sonra) hâlâ sürüyor.
+    fn join_send_ok(&self, session: u64, account: Id, key: Option<Key>) -> bool {
+        let ok = self.with_joins(|j, c, now, out| {
+            j.expire(now, out);
+            c.session == session && c.file.is_some_and(|a| a.account == account) && key.is_none_or(|k| j.is_live(k))
+        });
+        #[cfg(test)]
+        if !ok {
+            self.hooks.join_dropped.fetch_add(1, Ordering::SeqCst);
+        }
+        ok
+    }
+
+    /// Bağlantı katmanındaki son kapı: aynı oturum ve bağlı deneme sürüyor, süresi dolmamış.
+    /// Yalnızca `joins` kilidini kısa süre alır (depo kilidini beklemez; bağlantı görevini
+    /// tıkamaz). Yetki değişiklikleri denemeyi zaten bitirir: her depo yazımı, kilit bırakılmadan
+    /// süren denemeleri yeniden denetler ([`Inner::update`]). Hesap değişimi oturumu da değiştirir.
+    fn join_gate_ok(&self, session: u64, key: Option<Key>) -> bool {
+        let ok = self.synced.load(Ordering::SeqCst) == session && key.is_none_or(|k| self.joins().is_live_at(k, Instant::now()));
+        #[cfg(test)]
+        if !ok {
+            self.hooks.gate_rejected.fetch_add(1, Ordering::SeqCst);
+        }
+        ok
+    }
+
+    /// Katılma mesajını gönderir. Geçerlilik imzadan önce ([`Inner::join_send_ok`]) ve bağlantı
+    /// katmanında, hız beklemesinden sonra çerçeve yazılmadan hemen önce ([`Inner::join_gate_ok`])
+    /// denetlenir; geçersizse gönderilmez. Kapıdan geçmiş mesaj geri alınamaz. Ulaşmazsa bağlı
+    /// deneme biter.
+    async fn send_join(self: &Arc<Self>, o: Outgoing) {
+        if !self.join_send_ok(o.session, o.account, o.key) {
+            return;
+        }
+        let sent = match self.handle() {
+            Some(h) => {
+                let sig = self.read(|a| {
+                    if a.account != o.account {
+                        return None;
+                    }
+                    let device = SigningKey::from_bytes(a.device_secret.bytes());
+                    let cert = Cert::parse(&a.cert).ok()?;
+                    sign::sign_msg(&device, &cert, &a.server_addr()?, &o.to, &o.body).ok()
+                });
+                match sig {
+                    Ok(Some(sig)) => {
+                        #[cfg(test)]
+                        if let Some(f) = self.hooks.before_request.lock().unwrap().take() {
+                            f();
+                        }
+                        let weak = Arc::downgrade(self);
+                        let (session, key) = (o.session, o.key);
+                        let gate: client::Gate = Box::new(move || weak.upgrade().is_some_and(|i| i.join_gate_ok(session, key)));
+                        matches!(h.request_gated(o.session, Client::Msg { to: o.to, body: o.body, sig }, Some(gate)).await, Ok(Server::Ok { .. }))
+                    }
+                    _ => false,
+                }
+            }
+            None => false,
+        };
+        if !sent {
+            if let Some(k) = o.key {
+                self.join_send_failed(k);
+            }
+        }
+    }
+
     /// Hesap dosyasında değişiklik: bütünüyle yazılır ya da hiç yazılmaz.
+    /// Yazım başarılıysa, depo kilidi bırakılmadan süren katılma denemeleri yeniden denetlenir
+    /// (çıkarılan, onayı kalkan ya da sertifikası değişen arkadaşın denemesi hemen biter).
     fn update<R>(&self, f: impl FnOnce(&mut AccountFile) -> Result<R, FlowError>) -> Result<R, FlowError> {
-        self.store().update(f).map_err(store_err)?
+        let mut st = self.store();
+        let r = st.update(f).map_err(store_err)??;
+        self.joins_under(&st, |_, _, _, _| {});
+        Ok(r)
     }
 
     /// Değişiklik başarıyla yazılırsa, depo kilidi hâlâ tutulurken `live`'ı da günceller: ikisini
@@ -460,6 +726,7 @@ impl Inner {
         let mut st = self.store();
         let r = st.update(f).map_err(store_err)??;
         after(&mut self.live(), &r);
+        self.joins_under(&st, |_, _, _, _| {});
         Ok(r)
     }
 
@@ -493,7 +760,8 @@ impl Inner {
         let pump = tokio::spawn(pump(self.clone(), rx));
         let sync = tokio::spawn(sync_loop(self.clone(), handle.clone()));
         let backup = tokio::spawn(backup_loop(self.clone(), handle.clone()));
-        *running = Some(Running { handle, client, pump, sync, backup });
+        let room = tokio::spawn(room_loop(self.clone(), handle.clone()));
+        *running = Some(Running { handle, client, pump, sync, backup, room });
     }
 
     async fn stop_client(&self) {
@@ -503,17 +771,27 @@ impl Inner {
             let _ = r.client.await;
             r.sync.abort();
             r.backup.abort();
+            r.room.abort();
+            let _ = r.room.await;
             let _ = r.pump.await;
         }
-        let _st = self.store();
-        self.synced.store(0, Ordering::SeqCst);
-        self.live().sync = Sync::default();
+        {
+            let _st = self.store();
+            self.synced.store(0, Ordering::SeqCst);
+            self.live().sync = Sync::default();
+        }
+        self.with_joins(|j, _, _, out| j.end_all(out));
     }
 
     fn reset_live(&self) {
         *self.live() = Live::default();
         // Kurtarma, başka bir hesabın eski `ready`'sini yeni neslin kabulü sanmasın.
         self.readies.send_replace((0, 0));
+        // Hesap değişti: süren oda yeni kimlik alır, katılma kayıtları silinir.
+        if self.with_joins(|j, _, _, out| j.new_identity(out)).is_err() {
+            self.notify(Notice::Error("could not create a new room id; the room is not shown to friends".into()));
+        }
+        self.room_kick.notify_one();
     }
 
     fn proof_notice(&self, r: &ProofResult) {
@@ -624,10 +902,15 @@ impl Inner {
         for c in &plan.conflicts {
             self.notify(Notice::CertConflict { account: *c });
         }
+        // Yeni oturum: eski oturumda açılan denemeler, oturum `synced`'a yazıldığı anda geçersizdir
+        // (her geçiş önce bunu denetler); bu boş geçiş bitişleri hemen yayımlar. Sunucu odayı
+        // bilmez; bildirim yeniden gider.
+        self.with_joins(|_, _, _, _| {});
         self.notify(Notice::Changed);
         self.readies.send_replace((session, ready.account_generation));
         self.sync_kick.notify_one();
         self.backup_kick.notify_one();
+        self.room_kick.notify_one();
     }
 
     fn on_event(self: &Arc<Self>, m: Server) {
@@ -668,6 +951,12 @@ impl Inner {
                     Ok(_) => {}
                     Err(e) => self.notify(Notice::Error(format!("could not update the account file: {e:?}"))),
                 }
+                if !info.mutual || !info.online || info.gone {
+                    self.end_join_friend(&info.account);
+                } else {
+                    // Nesli yükseldiyse eski nesle ait denemeler yetki denetiminde biter.
+                    self.with_joins(|_, _, _, _| {});
+                }
                 self.notify(Notice::Changed);
             }
             Server::Invite(info) if info.status == InviteStatus::Closed => {
@@ -704,7 +993,8 @@ impl Inner {
                     Err(e) => self.notify(Notice::Error(format!("could not save an invite result: {e:?}"))),
                 }
             }
-            // Mesajlar 5. adımda (katılma); diğer olaylar burada anlamsız.
+            Server::Msg { from, body, sig, .. } => self.on_msg(from, &body, &sig),
+            // Diğer olaylar burada anlamsız.
             _ => {}
         }
     }
@@ -1051,11 +1341,93 @@ async fn backup_loop(inner: Arc<Inner>, h: ClientHandle) {
     }
 }
 
+/// Katılma mesajlarının tek gönderim sırası (sıra korunur; hız bağlantı katmanında sınırlanır).
+async fn join_send_loop(weak: Weak<Inner>, mut rx: mpsc::Receiver<Outgoing>) {
+    while let Some(o) = rx.recv().await {
+        #[cfg(test)]
+        while weak.upgrade().is_some_and(|i| i.hooks.pause_join_send.load(Ordering::SeqCst)) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let Some(inner) = weak.upgrade() else { return };
+        inner.send_join(o).await;
+        #[cfg(test)]
+        inner.hooks.join_inflight.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Süresi dolan denemeleri bitirir (her geçiş de önce bunu yapar; bu, girdi gelmeyen denemeler için).
+async fn join_tick_loop(weak: Weak<Inner>) {
+    let mut iv = tokio::time::interval(Duration::from_secs(1));
+    iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        iv.tick().await;
+        let Some(inner) = weak.upgrade() else { return };
+        if inner.joins().active() {
+            inner.with_joins(|j, _, now, out| j.expire(now, out));
+        }
+    }
+}
+
+type Announce = (alp_protocol::join::RoomId, u8, wire::JoinMode);
+
+/// Oda bildirimi: istenen durum `ready`'si işlenmiş oturuma gönderilir. Sunucu oturum başında
+/// odayı bilmez. Sonucu bilinmeyen istekten sonra sunucunun durumu bilinmiyor sayılır ve yeniden
+/// gönderilir; geçici hatalar artan aralıkla yeniden denenir.
+async fn room_loop(inner: Arc<Inner>, h: ClientHandle) {
+    // (oturum, sunucunun bildiği oda; `None` = bilinmiyor)
+    let mut server: (u64, Option<Option<Announce>>) = (0, None);
+    loop {
+        inner.room_kick.notified().await;
+        let mut delay = inner.opts.retry_delay;
+        let mut tries = 0;
+        loop {
+            let session = inner.synced.load(Ordering::SeqCst);
+            if session == 0 {
+                break;
+            }
+            if server.0 != session {
+                server = (session, Some(None));
+            }
+            let want = inner.joins().announcement();
+            if server.1 == Some(want) {
+                break;
+            }
+            let msg = match want {
+                Some((room, count, mode)) => Client::RoomSet { room, count, mode },
+                None => Client::RoomClear,
+            };
+            match h.request_in(session, msg).await {
+                Ok(Server::Ok { .. }) => server.1 = Some(want),
+                Err(ReqError::NotConnected) => break,
+                Err(ReqError::Rejected(code)) if !matches!(code, ErrorCode::RateLimited | ErrorCode::Internal) => {
+                    inner.notify(Notice::Error(format!("room announcement rejected: {code:?}")));
+                    break;
+                }
+                _ => {
+                    // Sonuç bilinmiyor ya da geçici hata: sunucunun durumu bilinmiyor. Bırakılmaz
+                    // (kapalıya geçiş de bir bildirimdir); aralık 30 sn'ye kadar uzar. Yeni bir
+                    // değişiklik beklemeyi keser ve aralığı sıfırlar.
+                    server.1 = None;
+                    tries += 1;
+                    if tries == MAX_RETRIES {
+                        inner.notify(Notice::Error("room announcement failed; still retrying".into()));
+                    }
+                    tokio::select! {
+                        _ = tokio::time::sleep(delay) => delay = (delay * 2).min(Duration::from_secs(30)),
+                        _ = inner.room_kick.notified() => delay = inner.opts.retry_delay,
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl Flows {
     /// Hesap varsa ve bu bilgisayar biliniyorsa bağlantıyı başlatır; bilinmiyorsa önce sorar.
     /// Tokio çalışma zamanı içinde çağrılmalıdır.
     pub fn start(store: Store, opts: Options) -> (Flows, mpsc::UnboundedReceiver<Notice>) {
         let (tx, rx) = mpsc::unbounded_channel();
+        let (send_tx, send_rx) = mpsc::channel(JOIN_SEND_QUEUE);
         let session_id = keys::random::<16>().unwrap_or_else(|_| {
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
             let h = keys::sha256(format!("{}:{}", t.as_nanos(), std::process::id()).as_bytes());
@@ -1077,9 +1449,14 @@ impl Flows {
             lifecycle: tokio::sync::Mutex::new(()),
             sync_kick: Notify::new(),
             backup_kick: Notify::new(),
+            joins: Mutex::new(Joins::new()),
+            join_send: send_tx,
+            room_kick: Notify::new(),
             #[cfg(test)]
             hooks: Hooks::default(),
         });
+        tokio::spawn(join_send_loop(Arc::downgrade(&inner), send_rx));
+        tokio::spawn(join_tick_loop(Arc::downgrade(&inner)));
         let question = inner.read(|a| machine::needs_question(&a.machines, inner.opts.machine_id.as_deref()));
         match question {
             Ok(true) => {
@@ -1496,6 +1873,62 @@ impl Flows {
         Ok(())
     }
 
+    // -------------------------------------------------------------- oda ve tek tıkla katılma
+
+    /// Arayüzün oda bildirimi (sahiplik, kişi sayısı, kodla bekleyen davetler, kip).
+    pub fn room_report(&self, r: Report) -> Result<(), FlowError> {
+        let res = self.inner.with_joins(|j, _, now, out| j.report(r, now, out));
+        // Hata da durumu değiştirebilir (oda kimliği üretilemedi: eski oda bırakıldı).
+        self.inner.room_kick.notify_one();
+        res.map_err(join_err)
+    }
+
+    /// Arkadaşın bildirdiği odaya katılma isteği gönderir; denemenin numarasını döner.
+    pub fn join_request(&self, friend: Id) -> Result<Key, FlowError> {
+        self.inner.with_joins(|j, c, now, out| {
+            let a = c.file.ok_or(FlowError::NoAccount)?;
+            if c.session == 0 {
+                return Err(FlowError::NotConnected);
+            }
+            let cert = join_cert(a, &friend).ok_or(FlowError::Join(JoinFail::NotInRoom))?;
+            let room = c.live.presence.get(&friend).filter(|p| p.mutual && p.online && !p.gone).and_then(|p| p.room.clone());
+            let room = room.ok_or(FlowError::Join(JoinFail::NotInRoom))?;
+            j.request(friend, pin_of(&cert), c.session, room.room, now, out).map_err(join_err)
+        })
+    }
+
+    /// Katılan: doğrulanmış teklife arayüzün hazırladığı cevap.
+    pub fn join_answer(&self, key: Key, sdp: String) -> Result<(), FlowError> {
+        self.inner.with_joins(|j, _, now, out| j.answer(key, sdp, now, out)).map_err(join_err)
+    }
+
+    /// Sahip: "bana sor" kararı.
+    pub fn join_decide(&self, key: Key, accept: bool) -> Result<(), FlowError> {
+        self.inner.with_joins(|j, _, now, out| j.decide(key, accept, now, out)).map_err(join_err)
+    }
+
+    /// Sahip: arayüzün bu deneme için hazırladığı teklif.
+    pub fn join_offer(&self, key: Key, sdp: String) -> Result<(), FlowError> {
+        self.inner.with_joins(|j, _, now, out| j.offer(key, sdp, now, out)).map_err(join_err)
+    }
+
+    /// Sahip: kişi odaya alındı; yeni sayılar aynı işlemde uygulanır.
+    pub fn join_admitted(&self, key: Key, report: Report) -> Result<(), FlowError> {
+        self.inner.with_joins(|j, _, now, out| j.admitted(key, report, now, out)).map_err(join_err)?;
+        self.inner.room_kick.notify_one();
+        Ok(())
+    }
+
+    /// Katılan: sahibin karşılaması geldi.
+    pub fn join_joined(&self, key: Key) -> Result<(), FlowError> {
+        self.inner.with_joins(|j, _, now, out| j.joined(key, now, out)).map_err(join_err)
+    }
+
+    /// Kullanıcı vazgeçti ya da arayüz denemeyi sürdüremiyor (karşı tarafa iptal gider).
+    pub fn join_cancel(&self, key: Key) {
+        self.inner.with_joins(|j, _, now, out| j.cancel(key, now, out));
+    }
+
     /// Önce yerel kayıt (ve ona bağlı bekleyen kod kullanımı) silinir; sunucuya eşitleyici bildirir.
     pub fn remove_friend(&self, id: Id) -> Result<(), FlowError> {
         self.inner.update_live(
@@ -1520,6 +1953,8 @@ impl Flows {
                 live.presence.remove(&id);
             },
         )?;
+        // Çıkarılan arkadaşla süren denemeler yetki denetiminde biter.
+        self.inner.with_joins(|_, _, _, _| {});
         self.inner.notify(Notice::Changed);
         self.inner.sync_kick.notify_one();
         self.inner.backup_kick.notify_one();

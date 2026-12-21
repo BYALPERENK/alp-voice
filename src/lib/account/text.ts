@@ -4,7 +4,7 @@
 
 import { MAX_ROOM_SIZE } from '../call/protocol'
 import { wrongBoxText } from '../codekind'
-import type { AccountError, Friend, Lock, ServerError, Status, Stop } from './types'
+import type { AccountError, Friend, JoinEnd, JoinFail, Lock, ServerError, Status, Stop } from './types'
 
 export function serverErrorText(e: ServerError): string {
   switch (e) {
@@ -92,6 +92,49 @@ export function errorText(e: AccountError, member = false): string {
     case 'internal':
     case 'bad-input':
       return 'Beklenmeyen bir hata oluştu.'
+    case 'join':
+      return joinFailText(e.reason)
+  }
+}
+
+export function joinFailText(f: JoinFail): string {
+  switch (f) {
+    case 'not-in-room':
+      return 'Bu arkadaş şu an katılınabilir bir odada değil.'
+    case 'hosting':
+      return 'Kendi odan açıkken başka bir odaya katılamazsın. Önce odandan ayrıl.'
+    case 'no-attempt':
+    case 'wrong-state':
+      return 'Bu katılma isteği artık geçerli değil.'
+  }
+}
+
+/** Katılan için: deneme neden bitti. `null`: ekranda gösterilecek bir şey yok (yeni deneme başladı). */
+export function joinEndText(why: JoinEnd, host: string): string | null {
+  switch (why) {
+    case 'full':
+      return `${host} kişisinin odası dolu.`
+    case 'refused':
+      return `${host} katılma isteğini reddetti.`
+    case 'closed':
+      return `${host} kişisinin odası artık açık değil (kapandı ya da tek tıkla katılma kapatıldı). Kodla davet hâlâ çalışır.`
+    case 'too-frequent':
+      return 'Kısa sürede çok fazla istek gönderdin. Bir dakika bekleyip yeniden dene.'
+    case 'cancelled':
+      return `${host} isteği kabul edemedi (oda kapanmış ya da süre dolmuş olabilir).`
+    case 'timeout':
+      return `${host} zamanında cevap vermedi. Yeniden deneyebilir ya da kodla davet isteyebilirsin.`
+    case 'unreachable':
+      return `${host} kişisine ulaşılamadı (çevrimdışı olabilir ya da sunucu bağlantın koptu).`
+    case 'friend-changed':
+      return 'Arkadaşlık durumu değişti; istek iptal edildi.'
+    case 'room-closed':
+    case 'room-full':
+      return 'İstek iptal edildi.'
+    case 'failed':
+      return 'Bağlantı bilgisi sunucu üzerinden gönderilemeyecek kadar büyük. Kodla davet kullanın.'
+    case 'replaced':
+      return null
   }
 }
 

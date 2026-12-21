@@ -20,6 +20,7 @@
   import FriendDetail from './ui/views/FriendDetail.svelte'
   import Friends from './ui/views/Friends.svelte'
   import Home from './ui/views/Home.svelte'
+  import JoinAsks from './ui/views/JoinAsks.svelte'
   import Join from './ui/views/Join.svelte'
   import Room from './ui/views/Room.svelte'
   import Settings from './ui/views/Settings.svelte'
@@ -157,6 +158,7 @@
       {/if}
       {#if settingsMeta.loaded && missing.length === 0}
         <AccountPrompts />
+        <JoinAsks />
         <Toasts />
       {/if}
     </main>

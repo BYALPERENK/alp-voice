@@ -9,8 +9,17 @@
 //   yeni host'u kendisi seçer (yalnızca herkese doğrudan bağlı üyeler aday).
 //
 // Eşzamanlılık: her akış `gen` yakalar, her await sonrasında `stale()` ile kontrol eder.
+//
+// Tek tıkla katılma (docs/UYELIK.md §6): teklif ve cevap kod yerine Rust üzerinden, imzalı
+// mesajlarla gider. Sahip tarafında arkadaş denemesi bir davet bağlantısıdır (`invitePeers`,
+// arayüz listesinde görünmez); odaya alınırken ad, arkadaşın kendi bildirdiği değil listedeki
+// imzalı addır. Oda durumu Rust'a sıralı (`rev`) bildirilir; yer ayırmayı Rust yapar, odaya
+// alırken son denetim burada yine yapılır.
 
 import { untrack } from 'svelte'
+import { account, joinAnswer, joinAvailable, joinCancel, joinDecide, joinFinish, joinOffer, joinRequest, roomReport, setJoinHandler } from '../account/account.svelte'
+import { joinEndText } from '../account/text'
+import type { Friend, JoinMode, JoinNotice } from '../account/types'
 import { devices, micErrorText } from '../audio/devices.svelte'
 import { AI_MODEL, MODEL_NAMES, MicChain, resetNoiseFailures } from '../audio/mic'
 import { resetVadLevel, setVadLevel } from '../audio/vad.svelte'
@@ -19,9 +28,10 @@ import { ptt, startPtt, stopPtt } from '../audio/ptt.svelte'
 import { INVITE_TTL_MS, InviteError, decodeInvite, encodeInvite, newInviteId, type InvitePayload } from '../invite/codec'
 import { errText, log } from '../log.svelte'
 import { summarizeCandidates, type NatVerdict } from '../rtc/ice'
-import { SdpError, checkRemoteSdp } from '../rtc/sdp'
+import { SdpError, checkRemoteSdp, redactConn } from '../rtc/sdp'
 import { saveSettingsSoon, settings, type NoiseMode } from '../settings.svelte'
 import { system } from '../system.svelte'
+import { Admissions, type Admission, type Base, type Snap } from './admissions'
 import { Peer, type LocalDescription, type PeerEnd } from './peer'
 import { MAX_ROOM_SIZE, newAttemptId, type ControlMessage, type MemberInfo } from './protocol'
 
@@ -34,11 +44,18 @@ const HOST_GRACE_MS = 15_000
 /** Üyeler arası bağlantı bu sürede toparlanmazsa "koptu" sayılır. */
 const MESH_GRACE_MS = 20_000
 const TRANSFER_TIMEOUT_MS = 5_000
+/** Sahibin "katılmak istiyor" sorusunun süresi (Rust'taki süreyle aynı; asıl süreyi Rust tutar). */
+const JOIN_ASK_MS = 120_000
+/** Katılan: Rust'tan hiç olay gelmezse ekran en geç bu kadar bekler (asıl süreleri Rust tutar). */
+const FRIEND_JOIN_GUARD_MS = 3 * 60_000
+const REPORT_RETRY_MIN_MS = 5_000
+const REPORT_RETRY_MAX_MS = 60_000
 
 // ---------- durum ----------
 
 export type RoomPhase = 'idle' | 'joining' | 'in-room' | 'ended'
-export type JoinStep = 'preparing' | 'answer-ready' | 'connecting'
+/** Kodla: preparing → answer-ready → (bağlantı). Arkadaşla: preparing → requesting → (asking) → connecting. */
+export type JoinStep = 'preparing' | 'answer-ready' | 'connecting' | 'requesting' | 'asking'
 export type LinkState = 'connecting' | 'connected' | 'reconnecting' | 'failed'
 
 export interface Member {
@@ -79,8 +96,15 @@ export const room = $state({
   members: [] as Member[],
   /** Host: bekleyen davetler */
   invites: [] as InviteView[],
-  /** Katılan: cevap kodu ve davet bilgisi */
-  join: { code: '', nat: null as NatVerdict | null, gatherComplete: true, expiresAt: 0, hostNick: '' },
+  /** Katılan: cevap kodu ve davet bilgisi; `via`: kodla mı arkadaş listesinden mi */
+  join: { code: '', nat: null as NatVerdict | null, gatherComplete: true, expiresAt: 0, hostNick: '', via: 'code' as 'code' | 'friend' },
+  /** Sahip: "bana sor" kipinde katılmak isteyenler (ilki gösterilir) */
+  /** Sahip: "bana sor" soruları. `deciding`: kabul edildi, Rust'ın teklif isteği bekleniyor (yer tutulur). */
+  joinAsks: [] as { key: number; friend: string; nick: string; until: number; deciding: boolean }[],
+  /** Sahip: oda durumu Rust'a iletilemiyor (yeniden deneniyor); katılma kipi sunucuda eski kalmış olabilir. */
+  reportIssue: false,
+  /** Sahip: süren tek tıkla katılmalar (yer tutar) */
+  pendingJoins: 0,
   startedAt: 0,
   error: '',
   notice: '',
@@ -106,9 +130,17 @@ export const room = $state({
   infos: [] as { id: number; text: string }[],
 })
 
-/** Başarısız davetler yer tutmaz. Ayrılırken yeni davet açılmaz. */
-export const canInvite = () =>
-  room.isHost && room.phase === 'in-room' && !room.leaving && 1 + room.members.length + room.invites.filter((i) => i.step !== 'failed').length < MAX_ROOM_SIZE
+/** Odada yer tutan her şey (tek hesap, her yerde aynı): ben, üyeler, kodla bekleyen davetler
+ *  (başarısızlar hariç), arkadaş katılmaları (bağlanan ve sorulan; karar bekleyen dahil). Rust da
+ *  bunları sayar. `except`: bu arkadaş denemesinin kendi yeri sayılmaz (kendisi için yer var mı). */
+export function seatsUsed(except?: number): number {
+  const own =
+    except === undefined ? 0 : (invitePeers.has(friendKey(except)) ? 1 : 0) + (room.joinAsks.some((a) => a.key === except) ? 1 : 0)
+  return 1 + room.members.length + room.invites.filter((i) => i.step !== 'failed').length + room.pendingJoins + room.joinAsks.length - own
+}
+
+/** Ayrılırken yeni davet açılmaz. */
+export const canInvite = () => room.isHost && room.phase === 'in-room' && !room.leaving && seatsUsed() < MAX_ROOM_SIZE
 
 // ---------- bağlantılar (reaktif olmayan) ----------
 
@@ -142,7 +174,22 @@ function setReports(id: number, ok: Set<number> | null) {
 /** Üye kimliği → bağlantı */
 const links = new Map<number, Link>()
 /** Host: davet anahtarı → bekleyen bağlantı */
-const invitePeers = new Map<string, { id: string; exp: number; link: Link; timer?: ReturnType<typeof setTimeout> }>()
+/** Bekleyen davet bağlantıları. `friend`: tek tıkla katılma denemesi (Rust'taki numarası ve listedeki adı). */
+const invitePeers = new Map<
+  string,
+  {
+    id: string
+    exp: number
+    link: Link
+    timer?: ReturnType<typeof setTimeout>
+    friend?: { key: number; nick: string }
+    /** Arkadaş: cevap uygulandı (ikinci cevap yok sayılır). */
+    answered?: boolean
+    admitting?: boolean
+    /** Arkadaş: Rust'ın kabulünü bekleyen kabul (bağlantı kapanınca hemen başarısız sayılır). */
+    adm?: Admission
+  }
+>()
 /** Katılan: host'a bağlantı, karşılama gelene kadar */
 let joinLink: Link | null = null
 /** Host: üyelerin bildirdiği doğrudan bağlantılar */
@@ -487,7 +534,11 @@ function onLinkEnd(id: number, l: Link, reason: PeerEnd) {
   // Host: bekleyen davet bağlantısı bitti.
   for (const [key, inv] of invitePeers) {
     if (inv.link === l) {
-      failInvite(key, 'Bağlantı kurulamadı. Ağlarınız arasında doğrudan bağlantı mümkün olmayabilir.')
+      if (inv.friend) {
+        log(`${inv.friend.nick} ile bağlantı kurulamadı (tek tıkla katılma)`, 'warn')
+        announce(`${inv.friend.nick} ile bağlantı kurulamadı. Ağlarınız arasında doğrudan bağlantı mümkün olmayabilir.`)
+        dropFriendJoin(inv.friend.key, true)
+      } else failInvite(key, 'Bağlantı kurulamadı. Ağlarınız arasında doğrudan bağlantı mümkün olmayabilir.')
       return
     }
   }
@@ -684,6 +735,7 @@ export async function createRoom(): Promise<void> {
     room.selfId = 1
     room.hostId = 1
     room.epoch = 1
+    hostInstance++
     room.isHost = true
     nextId = 2
     enterRoom()
@@ -735,6 +787,7 @@ export function removeInvite(key: string): void {
   }
   const i = room.invites.findIndex((v) => v.key === key)
   if (i >= 0) room.invites.splice(i, 1)
+  room.pendingJoins = friendJoinCount()
 }
 
 function failInvite(key: string, msg: string) {
@@ -743,6 +796,7 @@ function failInvite(key: string, msg: string) {
     clearTimeout(inv.timer)
     inv.link.peer.close()
     invitePeers.delete(key)
+    room.pendingJoins = friendJoinCount()
   }
   const v = invite(key)
   if (v) {
@@ -797,27 +851,84 @@ export async function submitInviteAnswer(key: string, text: string): Promise<boo
   }
 }
 
-/** Host: davet bağlantısından "hello" geldi → kimlik ata, odaya al. */
+/** Host: davet bağlantısından "hello" geldi → kimlik ata, odaya al. Arkadaş listesinden gelen
+ *  kişi önce Rust'ın kabulünü bekler (deneme hâlâ geçerli mi); kabul gelmeden üye sayılmaz,
+ *  karşılanmaz, sesi aktarılmaz. */
 function admitInvite(l: Link, nickRaw: string) {
   let key = ''
   for (const [k, inv] of invitePeers) if (inv.link === l) key = k
   if (!key) return
   const inv = invitePeers.get(key)!
-  if (1 + room.members.length >= MAX_ROOM_SIZE || room.leaving) {
+  const fj = inv.friend
+  if (inv.admitting) return
+  if (1 + room.members.length + admissions.count >= MAX_ROOM_SIZE || room.leaving) {
     l.peer.send({ type: 'room-closed', epoch: room.epoch })
-    failInvite(key, room.leaving ? 'Oda kapanıyor.' : 'Oda dolu.')
+    if (fj) dropFriendJoin(fj.key, true)
+    else failInvite(key, room.leaving ? 'Oda kapanıyor.' : 'Oda dolu.')
     return
   }
+  if (fj) {
+    inv.admitting = true
+    const adm = admissions.start(fj.key)
+    inv.adm = adm
+    const my = gen
+    const snap = snapshot() // kişi bekleyen kabul olarak sayılır
+    const valid = () => !stale(my) && admissions.live(adm) && invitePeers.get(key) === inv && hostingOpen()
+    enqueueReport(async () => {
+      // Sırası gelene kadar geçersizleştiyse (oda bitti, deneme bitti) olumlu kabul gönderilmez.
+      const r = valid() ? await joinFinish(fj.key, true, admissions.resolve(snap)).catch(() => null) : null
+      const still = valid()
+      const ok = !!r?.ok && still
+      admissions.finish(adm, ok)
+      if (ok) {
+        resendAfterFailure = true
+        completeAdmit(l, key, nickRaw)
+        return
+      }
+      if (still) {
+        log(`${fj.nick} odaya alınamadı: ${r && !r.ok ? r.text : 'deneme bitti'}`, 'warn')
+        l.peer.send({ type: 'room-closed', epoch: room.epoch })
+      }
+      // Sonuç belirsiz olabilir (IPC hatası): deneme Rust'ta da bitirilir (bitmişse etkisizdir).
+      // İptal aynı sıra adımında beklenir: sonraki görüntüler ve kabuller ondan sonra gider. İptal
+      // de ulaşmazsa son temizlik Rust'taki deneme zaman aşımıdır.
+      if (invitePeers.get(key) === inv) dropFriendJoin(fj.key, false)
+      await joinFinish(fj.key, false, null).catch(() => null)
+      // Rust'taki sayılar bu kişiyi içerebilir: güncel görüntü gider.
+      lastQueued = ''
+      sendReport(true)
+    })
+    return
+  }
+  completeAdmit(l, key, nickRaw)
+}
+
+function completeAdmit(l: Link, key: string, nickRaw: string) {
+  const inv = invitePeers.get(key)!
+  const fj = inv.friend
   clearTimeout(inv.timer)
   invitePeers.delete(key)
+  room.pendingJoins = friendJoinCount()
   const i = room.invites.findIndex((v) => v.key === key)
   if (i >= 0) room.invites.splice(i, 1)
 
   const id = nextId++
-  const nick = nickRaw || `Üye ${id}`
+  // Arkadaş listesinden gelen: ad, kişinin kendi bildirdiği değil listedeki imzalı addır.
+  const nick = fj ? fj.nick : nickRaw || `Üye ${id}`
   // ref'i bu bağlantı için güncelle: Peer olayları artık bu kimliğe yönlenir.
   setLinkId(l, id)
   links.set(id, l)
+  // Arkadaş bağlantısında ses kabule kadar tutulmuştu (`attachHeld`): şimdi gönderilir. Olmazsa
+  // söylenir (kişi odada görünür ama seni duymaz; yeniden katılması düzeltir).
+  if (fj) {
+    markEnded(fj.key) // deneme tamamlandı: aynı numaralı geç olaylar yeni bir şey başlatmaz
+    const my = gen
+    void l.peer.releaseSend().catch((e) => {
+      if (stale(my) || links.get(id) !== l) return
+      log(`Ses ${nick} bağlantısına verilemedi: ${redactConn(errText(e))}`, 'error')
+      announce(`${nick} seni duyamıyor olabilir (ses bağlantıya verilemedi). Odadan çıkıp yeniden katılması düzeltir.`)
+    })
+  }
   const m = addMember({ id, nick })
   m.link = l.peer.isConnected ? 'connected' : 'connecting'
   m.everConnected = l.peer.isConnected
@@ -825,7 +936,7 @@ function admitInvite(l: Link, nickRaw: string) {
   l.peer.send({ type: 'welcome', you: id, host: room.selfId, epoch: room.epoch, members: memberInfos() })
   // Kanal açıldığında gönderilen durum, kimlik atanmadan geldiği için yok sayılmıştı: yeniden gönder.
   l.peer.send(stateMsg())
-  log(`${nick} odaya katıldı`)
+  log(`${nick} odaya katıldı${fj ? ' (arkadaş listesinden)' : ''}`)
   announce(`${nick} odaya katıldı.`)
   broadcastMembers()
 }
@@ -939,6 +1050,22 @@ export async function joinWithCode(text: string): Promise<boolean> {
 
 function onWelcome(l: Link, m: Extract<ControlMessage, { type: 'welcome' }>) {
   if (room.phase !== 'joining') return
+  if (guestKey !== null) {
+    // Başarılı odayı bozmaz; Rust'ta kalırsa deneme kendi süresiyle biter.
+    const k = guestKey
+    guestKey = null
+    void joinFinish(k, true, null).then((r) => {
+      if (!r.ok) log(`Katılma Rust'a bildirilemedi: ${r.text}`, 'warn')
+    })
+    // Kendi sesim karşılamaya kadar tutulmuştu (`makeAnswer(..., hold)`): şimdi gönderilir.
+    const my = gen
+    const hostId = m.host
+    void l.peer.releaseSend().catch((e) => {
+      if (stale(my) || links.get(hostId) !== l) return
+      log(`Ses bağlantıya verilemedi: ${redactConn(errText(e))}`, 'error')
+      room.error = 'Sesin oda sahibine gönderilemiyor. Odadan çıkıp yeniden katılmayı dene.'
+    })
+  }
   clearTimeout(joinTimer)
   joinLink = null
   room.selfId = m.you
@@ -1152,6 +1279,7 @@ function onHostChanged(newHost: number, epoch: number, next: number) {
   }
 
   if (acceptedTransferEpoch !== epoch - 1) log('Devir beklenmedikti ama kabul edildi', 'warn')
+  hostInstance++
   room.isHost = true
   // Eski host'un gerçek sayacı: ayrılmış en büyük kimlik yeniden kullanılmasın.
   nextId = Math.max(next, room.selfId + 1, ...room.members.map((m) => m.id + 1))
@@ -1376,6 +1504,7 @@ function enterRoom() {
 
 function teardown() {
   gen++
+  admissions.clear()
   clearInterval(statsTimer)
   clearInterval(levelTimer)
   clearTimeout(joinTimer)
@@ -1389,6 +1518,16 @@ function teardown() {
   transferWait = null
   acceptedTransferEpoch = 0
   void stopPtt()
+  if (guestKey !== null) {
+    void joinCancel(guestKey)
+    guestKey = null
+  }
+  earlyGuest.length = 0
+  askTimers.forEach(clearTimeout)
+  askTimers.clear()
+  // `endedHost` korunur: numaralar süreç boyunca tekildir; eski odanın biten denemesine ait geç bir
+  // olay yeni odada bir şey başlatmasın.
+  room.joinAsks.splice(0)
   closeMic(local)
   local = null
   room.noiseActive = ''
@@ -1414,7 +1553,8 @@ function teardown() {
   room.isHost = false
   room.members.splice(0)
   room.invites.splice(0)
-  room.join = { code: '', nat: null, gatherComplete: true, expiresAt: 0, hostNick: '' }
+  room.join = { code: '', nat: null, gatherComplete: true, expiresAt: 0, hostNick: '', via: 'code' }
+  room.pendingJoins = 0
   room.startedAt = 0
   room.speaking = false
   room.micOpen = false
@@ -1492,6 +1632,26 @@ export async function debugAudio(): Promise<Record<number, { connected: boolean;
     }
     out[id] = { connected: l.peer.isConnected, energy, packets }
   }
+  // Karşılamadan önceki bağlantılar: katılanda sahibe (-1); sahipte arkadaş denemeleri (-1000 - numara).
+  const early: [number, Link][] = []
+  if (joinLink) early.push([-1, joinLink])
+  for (const inv of invitePeers.values()) if (inv.friend) early.push([-1000 - inv.friend.key, inv.link])
+  for (const [id, l] of early) {
+    let energy = 0
+    let packets = 0
+    try {
+      const report = await l.peer.pc.getStats()
+      report.forEach((s: { type: string; kind?: string; totalAudioEnergy?: number; packetsReceived?: number }) => {
+        if (s.type === 'inbound-rtp' && s.kind === 'audio') {
+          energy = s.totalAudioEnergy ?? 0
+          packets = s.packetsReceived ?? 0
+        }
+      })
+    } catch {
+      /* kapanmış olabilir */
+    }
+    out[id] = { connected: l.peer.isConnected, energy, packets }
+  }
   return out
 }
 
@@ -1515,9 +1675,465 @@ export function devDemoRoom(): void {
   room.phase = 'in-room'
 }
 
+// ---------- tek tıkla katılma (UYELIK §6) ----------
+
+/** Sahiplik dönemi: her oda sahibi oluşta artar; Rust her dönem için yeni oda kimliği üretir. Saatten
+ *  başlar: arayüz yeniden yüklenirse (yalnızca geliştirmede) Rust'taki eski dönemle karışmasın. */
+let hostInstance = Date.now()
+/** Bildirimlerin sıra numarası (Rust yalnızca büyüyeni alır). Saatten başlar; bu, yalnızca arayüzün
+ *  yeniden yüklenmesine karşıdır (sürümde arayüz uygulama açıkken yeniden yüklenmez). Saat geri
+ *  alınıp arayüz yeniden yüklenirse Rust eski görüntüleri yok sayar; uygulamayı yeniden başlatmak düzeltir. */
+let reportRev = Date.now()
+/** Katılan: süren denemenin Rust'taki numarası. */
+let guestKey: number | null = null
+type GuestNotice = Extract<JoinNotice, { kind: 'join-waiting' | 'join-offer' | 'join-ended' }>
+/** Katılan: istek komutunun cevabından önce gelen olaylar (numara henüz bilinmiyordu). */
+const earlyGuest: GuestNotice[] = []
+
+const friendKey = (key: number) => `f${key}`
+
+function friendJoinCount(): number {
+  let n = 0
+  for (const i of invitePeers.values()) if (i.friend) n++
+  return n
+}
+
+function hostingOpen(): boolean {
+  return room.isHost && room.phase === 'in-room' && !room.leaving && !!local
+}
+
+/** Sahip: arkadaşlar şu an katılabilir mi (kip kapalı değil, oda açık). */
+function friendsMayJoin(): boolean {
+  return hostingOpen() && settings.account.joinMode !== 'closed'
+}
+
+/** Sahip: "bana sor" sorularının yerel temizlik zamanlayıcıları (Rust'ın bitiş olayı gelmezse). */
+const askTimers = new Map<number, ReturnType<typeof setTimeout>>()
+/** Sahip: biten arkadaş denemeleri (geç ya da yinelenen olaylar denemeyi yeniden açmasın). */
+const endedHost = new Set<number>()
+const ENDED_MAX = 256
+/** Rust'taki "sor" süresi (120 sn) ve kabul sonrası teklif hazırlama süresi (30 sn) + pay. */
+const ASK_CLEANUP_MS = JOIN_ASK_MS + 5_000
+const DECIDED_CLEANUP_MS = 35_000
+
+function markEnded(key: number) {
+  endedHost.add(key)
+  if (endedHost.size > ENDED_MAX) endedHost.delete(endedHost.values().next().value as number)
+}
+
+function removeAsk(key: number) {
+  clearTimeout(askTimers.get(key))
+  askTimers.delete(key)
+  const i = room.joinAsks.findIndex((a) => a.key === key)
+  if (i >= 0) room.joinAsks.splice(i, 1)
+}
+
+/** Sahip: soruyu bitirir (terminal): yerelde biten sayılır, `tell` ise Rust'ta da biter. Soru
+ *  bağlantıya taşınırken bu değil `removeAsk` kullanılır. */
+function endAsk(key: number, tell: boolean) {
+  markEnded(key)
+  removeAsk(key)
+  if (tell) void joinFinish(key, false, null) // bitmişse etkisiz
+}
+
+function armAsk(key: number, ms: number) {
+  clearTimeout(askTimers.get(key))
+  askTimers.set(
+    key,
+    setTimeout(() => {
+      askTimers.delete(key)
+      if (room.joinAsks.some((a) => a.key === key)) endAsk(key, true)
+    }, ms),
+  )
+}
+
+/** Sahip: bu soru şu an kabul edilebilir mi (arayüz düğmesi için; tepkisel değerlerle). */
+export function askAcceptable(a: { key: number; until: number; deciding: boolean }, now: number): boolean {
+  return (
+    !a.deciding &&
+    now < a.until &&
+    room.isHost &&
+    room.phase === 'in-room' &&
+    !room.leaving &&
+    settings.account.joinMode !== 'closed' &&
+    seatsUsed(a.key) < MAX_ROOM_SIZE
+  )
+}
+
+/** Görüntünün kesinleşmiş kısmı (bekleyen kabuller hariç). */
+function currentBase(): Base {
+  const hosting = room.isHost && room.phase === 'in-room' && !room.leaving
+  return {
+    instance: hosting ? hostInstance : null,
+    people: hosting ? 1 + room.members.length : 0,
+    held: hosting ? room.invites.filter((i) => i.step !== 'failed').length : 0,
+    mode: settings.account.joinMode,
+  }
+}
+
+/** Tekrarı önlemek için görüntünün kimliği: kesinleşmiş kısım + bekleyen kabul sayısı. */
+const reportKey = () => JSON.stringify([currentBase(), admissions.count])
+
+/** Değişmez oda görüntüsü: sayılar ve sıra numarası değişikliğin olduğu anda alınır; bekleyen
+ *  kabuller gönderim anında çözülür (bkz. `admissions.ts`). */
+function snapshot(): Snap {
+  lastQueued = reportKey()
+  return admissions.snap(++reportRev, currentBase())
+}
+
+/** Oda bildirimleri ve odaya almalar tek sırada, her biri öncekinin cevabını bekleyerek gider
+ *  (Rust'taki bu komutlar ağ ya da kilit dışı bir şey beklemez, her zaman sonuçlanır: sıra donmaz);
+ *  her biri kendi anındaki görüntüyü taşır. Böylece Rust değişiklikleri olduğu sırayla görür:
+ *  odaya alınan kişiyi içeren ilk görüntü odaya almanın kendisidir (iki kez sayılmaz) ve
+ *  kapat-aç gibi ardışık değişiklikler birbirini yutmaz. */
+let reportQueue: Promise<unknown> = Promise.resolve()
+function enqueueReport(step: () => Promise<unknown>) {
+  reportQueue = reportQueue.then(step, step)
+}
+
+/** Son sıraya konan görüntü (aynısı yeniden gönderilmez). */
+let lastQueued = ''
+let resendAfterFailure = true
+let reportRetry: ReturnType<typeof setTimeout> | undefined
+let reportRetryMs = REPORT_RETRY_MIN_MS
+
+/** Rust görüntüyü almadıysa: sonraki değişiklik kesin gönderilsin, bir kez hemen yeniden denensin;
+ *  yine olmazsa kullanıcıya söylenir ve artan aralıklarla (en çok dakikada bir) yeniden denenir. */
+function reportFailed() {
+  lastQueued = ''
+  if (resendAfterFailure) {
+    resendAfterFailure = false
+    sendReport(true)
+    return
+  }
+  room.reportIssue = true
+  clearTimeout(reportRetry)
+  reportRetry = setTimeout(() => sendReport(true), reportRetryMs)
+  reportRetryMs = Math.min(reportRetryMs * 2, REPORT_RETRY_MAX_MS)
+}
+
+function reportDone(r: { ok: boolean } | null) {
+  if (r?.ok) {
+    clearTimeout(reportRetry)
+    reportRetry = undefined
+    resendAfterFailure = true
+    room.reportIssue = false
+    reportRetryMs = REPORT_RETRY_MIN_MS
+  } else reportFailed()
+}
+
+/** Oda durumu değiştiyse Rust'a bildirir (`force`: aynı görünse de). */
+function sendReport(force = false) {
+  if (!joinAvailable()) return
+  if (!force && reportKey() === lastQueued) return
+  const snap = snapshot()
+  enqueueReport(async () => reportDone(await roomReport(admissions.resolve(snap)).catch(() => null)))
+}
+
+/** Sahip: Rust'ın kabulünü bekleyen arkadaş katılmaları. */
+const admissions = new Admissions()
+
+/** YALNIZCA TEST: süreç boyu tutulan katılma durumunu sıfırlar ve iç sayıları gösterir. */
+export function resetJoinStateForTest(): void {
+  if (import.meta.env.MODE !== 'test') return
+  endedHost.clear()
+}
+export function joinStateForTest(): { admitting: number } {
+  return { admitting: admissions.count }
+}
+
+/** Katılma kipi: hemen bildirilir (etkiyi beklemez; kapat-aç gibi ardışık seçimler ayrı görüntülerdir).
+ *  Yerel kip, Rust'a ulaşmasını beklemeden yeni adımlar için geçerlidir:
+ *  - Kapalıya geçiş süren bütün arkadaş denemelerini (sorular, bağlananlar, kabul bekleyenler)
+ *    hemen bitirir; sonradan açmak onları geri getirmez.
+ *  - "Sor"dayken yalnızca benim kabul ettiğim sorular için teklif hazırlanır: Rust kipi henüz
+ *    almadan (ya da alamadan) eski "açık" kiple doğrudan kabul ettiği istekler reddedilir (arkadaş
+ *    yeniden isterse sorulur). Bağlantısı kurulmaya başlamış denemeler sürer.
+ *  - "Sor"dan açığa geçiş bekleyen soruları değiştirmez. */
+export function setJoinMode(m: JoinMode): void {
+  if (settings.account.joinMode === m) return
+  settings.account.joinMode = m
+  saveSettingsSoon()
+  sendReport()
+  if (m === 'closed') {
+    for (const a of [...room.joinAsks]) endAsk(a.key, true)
+    for (const inv of [...invitePeers.values()]) if (inv.friend) dropFriendJoin(inv.friend.key, true)
+  }
+}
+
+/** Sahip: arkadaş denemesinin bağlantısını kapatır; `tell`: Rust'a da bitir (karşı tarafa iptal gider). */
+function dropFriendJoin(key: number, tell: boolean) {
+  markEnded(key)
+  const inv = invitePeers.get(friendKey(key))
+  if (inv) {
+    // Bekleyen kabul hemen başarısız sayılır: yer sayımı (`seatsUsed`) ile kesin kabul sayımı
+    // (`admissions.count`) ayrışmasın.
+    if (inv.adm) admissions.finish(inv.adm, false)
+    removeInvite(friendKey(key))
+  }
+  if (tell) void joinFinish(key, false, null)
+}
+
+/** Rust'tan gelen olaylar. Olaylar üretim sırasıyla gelir; yine de yinelenen ya da biten denemeye
+ *  ait geç olaylar denemeyi yeniden açmaz (`endedHost`, var olan kayıtlar). */
+function onJoinNotice(n: JoinNotice) {
+  switch (n.kind) {
+    case 'join-ask':
+      if (endedHost.has(n.key) || room.joinAsks.some((a) => a.key === n.key) || invitePeers.has(friendKey(n.key))) return
+      if (!friendsMayJoin()) {
+        endAsk(n.key, true)
+        return
+      }
+      room.joinAsks.push({ key: n.key, friend: n.friend, nick: n.nick || 'Bir arkadaşın', until: Date.now() + JOIN_ASK_MS, deciding: false })
+      armAsk(n.key, ASK_CLEANUP_MS)
+      return
+    case 'join-make-offer':
+      if (endedHost.has(n.key) || invitePeers.has(friendKey(n.key))) return
+      void makeFriendOffer(n.key, n.nick)
+      return
+    case 'join-answer':
+      void applyFriendAnswer(n.key, n.sdp)
+      return
+    case 'join-ended':
+      if (n.role === 'host') {
+        markEnded(n.key)
+        removeAsk(n.key)
+        dropFriendJoin(n.key, false)
+      } else onGuestEvent(n)
+      return
+    case 'join-waiting':
+    case 'join-offer':
+      onGuestEvent(n)
+      return
+  }
+}
+
+/** Sahip: "bana sor" sorusunun cevabı. Kabul edilen soru, Rust'ın teklif isteği gelene (yer bağlantıya
+ *  taşınır) ya da deneme bitene kadar yer tutar; kart bu sırada karar verilemez durumdadır. */
+export async function answerJoinAsk(key: number, accept: boolean): Promise<void> {
+  const ask = room.joinAsks.find((a) => a.key === key)
+  if (!ask || ask.deciding) return
+  if (accept && !(friendsMayJoin() && askAcceptable(ask, Date.now()))) return
+  const my = gen
+  const nick = ask.nick
+  if (accept) {
+    ask.deciding = true
+    armAsk(key, DECIDED_CLEANUP_MS)
+  } else endAsk(key, false) // ret kararı aşağıda gider
+  const r = await joinDecide(key, accept)
+  if (stale(my) || r.ok) return
+  if (accept) {
+    // Teklif isteği zaten geldiyse (soru bağlantıya taşındı) karar Rust'ta işlenmiştir: ilerleme
+    // olayı geciken komut sonucundan güçlüdür, hata yok sayılır.
+    if (!room.joinAsks.some((a) => a.key === key)) return
+    announce(`${nick} odaya alınamadı: ${r.text}`)
+    endAsk(key, true) // iletim hatasında da Rust'ta bitsin (bitmişse etkisizdir)
+  } else void joinFinish(key, false, null)
+}
+
+/** Sahip: Rust'ın kabul ettiği deneme için teklif hazırlar. Mikrofon bağlantıya tutulmuş olarak
+ *  eklenir: kabul (`completeAdmit`) gelene kadar karşıya ses gitmez. */
+async function makeFriendOffer(key: number, nick: string) {
+  // "Sor" kipindeyken yalnızca kabul ettiğim soru (bkz. `setJoinMode`).
+  const decided = room.joinAsks.some((a) => a.key === key && a.deciding)
+  if (!friendsMayJoin() || seatsUsed(key) >= MAX_ROOM_SIZE || (settings.account.joinMode === 'ask' && !decided)) {
+    endAsk(key, true)
+    return
+  }
+  const my = gen
+  const k = friendKey(key)
+  const who = nick || 'Arkadaş'
+  let link: Link
+  try {
+    link = createLink({ id: 0 })
+  } catch (e) {
+    log(`${who} için bağlantı açılamadı: ${redactConn(errText(e))}`, 'warn')
+    endAsk(key, true)
+    return
+  }
+  // Karar bekleyen sorunun yeri aynı adımda bağlantıya taşınır (yer sayısı değişmez).
+  removeAsk(key)
+  const inv: NonNullable<ReturnType<typeof invitePeers.get>> = { id: k, exp: Date.now() + FRIEND_JOIN_GUARD_MS, link, friend: { key, nick: who } }
+  // Cevap gelmezse (olay kaybolursa) koruma süresinde biter; cevap gelince bağlantı süresi başlar.
+  inv.timer = setTimeout(() => {
+    if (invitePeers.get(k) !== inv) return
+    log(`${who} için cevap gelmedi (koruma süresi)`, 'warn')
+    dropFriendJoin(key, true)
+  }, FRIEND_JOIN_GUARD_MS)
+  invitePeers.set(k, inv)
+  room.pendingJoins = friendJoinCount()
+  const alive = () => !stale(my) && hostingOpen() && invitePeers.get(k) === inv
+  try {
+    link.peer.attachHeld(local!.stream)
+    const d = await link.peer.makeOffer()
+    if (!alive()) return
+    const nat = summarizeCandidates(link.peer.candidates, link.peer.stunErrors)
+    log(`${who} için teklif hazır (tek tıkla katılma): toplama ${d.gather.ms} ms · adaylar ${JSON.stringify(nat.counts)} · NAT ${nat.verdict}`, nat.verdict === 'ok' ? 'info' : 'warn')
+    const r = await joinOffer(key, d.sdp)
+    if (!alive()) return
+    if (!r.ok) {
+      log(`${who} için teklif gönderilemedi: ${r.text}`, 'warn')
+      dropFriendJoin(key, true)
+    }
+  } catch (e) {
+    if (!alive()) return
+    log(`${who} için teklif hazırlanamadı: ${redactConn(errText(e))}`, 'warn')
+    dropFriendJoin(key, true)
+  }
+}
+
+/** Sahip: doğrulanmış cevabı bağlantıya uygular; bağlantı süresi burada başlar. */
+async function applyFriendAnswer(key: number, sdp: string) {
+  const inv = invitePeers.get(friendKey(key))
+  if (!inv?.friend || inv.answered || !hostingOpen()) return
+  inv.answered = true
+  const my = gen
+  try {
+    checkRemoteSdp(sdp)
+  } catch (e) {
+    log(`${inv.friend.nick} cevabı reddedildi: ${redactConn(errText(e))}`, 'warn')
+    dropFriendJoin(key, true)
+    return
+  }
+  clearTimeout(inv.timer)
+  inv.timer = setTimeout(() => {
+    if (invitePeers.get(friendKey(key)) !== inv) return
+    log(`${inv.friend!.nick} ile bağlantı kurulamadı (zaman aşımı)`, 'warn')
+    announce(`${inv.friend!.nick} ile bağlantı kurulamadı. Ağlarınız arasında doğrudan bağlantı mümkün olmayabilir.`)
+    dropFriendJoin(key, true)
+  }, CONNECT_TIMEOUT_MS)
+  try {
+    await inv.link.peer.applyAnswer(sdp)
+  } catch (e) {
+    if (stale(my) || invitePeers.get(friendKey(key)) !== inv) return
+    log(`${inv.friend.nick} cevabı uygulanamadı: ${redactConn(errText(e))}`, 'warn')
+    dropFriendJoin(key, true)
+  }
+}
+
+/** Bu arkadaşın odasına şimdi tek tıkla katılınabilir mi; olmazsa nedeni. */
+export function friendJoinBlock(f: Friend): string | null {
+  if (!f.room) return 'Arkadaşın bir odada değil.'
+  if (!f.confirmed || f.conflict || f.gone || !f.mutual || !f.online) return 'Bu arkadaşın odasına şu an katılınamaz.'
+  // Sunucunun bildirdiği sayı eski olabilir: bu yalnızca kolaylık; kararı oda sahibi verir.
+  if (f.room.count >= MAX_ROOM_SIZE) return 'Oda dolu.'
+  if (account.view?.status.kind !== 'online') return 'Sunucuya bağlı değilsin.'
+  if (room.phase === 'in-room') return 'Önce bulunduğun odadan ayrıl.'
+  if (room.phase === 'joining') return 'Başka bir odaya katılınıyor.'
+  return null
+}
+
+/** Katılan: arkadaşın odasına tek tıkla katılma isteği. `true`: istek Rust'ta başladı (deneme o
+ *  sırada gelen bir olayla bitmiş de olabilir; sonuç ekranda). */
+export async function joinFriend(friend: string, nick: string): Promise<boolean> {
+  if (room.phase === 'in-room' || room.phase === 'joining') return false
+  clearMessages()
+  teardown()
+  room.phase = 'joining'
+  room.joinStep = 'preparing'
+  room.join.via = 'friend'
+  room.join.hostNick = nick
+  const my = gen
+  try {
+    const mic = await openMic() // istekten önce: izin yokken yerel adresler mDNS ile gizlenir
+    if (stale(my, mic)) return false
+    local = mic
+    room.noiseActive = mic.mode
+    meter = new LevelMeter(mic.stream)
+    room.joinStep = 'requesting'
+    // Koruma süresi istekten önce başlar: komut cevap vermese de ekran süresiz beklemez.
+    clearTimeout(joinTimer)
+    joinTimer = setTimeout(() => {
+      if (!stale(my) && room.phase === 'joining') endRoom(`${nick} kişisinden cevap gelmedi.`, 'error')
+    }, FRIEND_JOIN_GUARD_MS)
+    const r = await joinRequest(friend)
+    if (stale(my)) {
+      if (r.ok) void joinCancel(r.value)
+      return false
+    }
+    if (!r.ok) {
+      endRoom(r.text, 'error')
+      return false
+    }
+    guestKey = r.value
+    for (const n of earlyGuest.splice(0)) if (n.key === guestKey) onGuestEvent(n)
+    return true
+  } catch (e) {
+    if (!stale(my)) fail(e)
+    return false
+  }
+}
+
+function onGuestEvent(n: GuestNotice) {
+  if (room.phase !== 'joining' || room.join.via !== 'friend') return
+  if (guestKey === null) {
+    earlyGuest.push(n)
+    if (earlyGuest.length > 8) earlyGuest.shift()
+    return
+  }
+  if (n.key !== guestKey) return
+  switch (n.kind) {
+    case 'join-waiting':
+      if (room.joinStep === 'requesting') room.joinStep = 'asking'
+      return
+    case 'join-offer':
+      void answerFriendOffer(n.key, n.sdp)
+      return
+    case 'join-ended': {
+      // Süren denemenin kendisi bittiyse ekran her durumda kapanır (`replaced` dahil: o zaman
+      // görünür bir sebep yok, bu yüzden genel metin).
+      const text = joinEndText(n.why, room.join.hostNick || 'Oda sahibi') ?? 'Katılma isteği iptal edildi.'
+      guestKey = null
+      const info = n.why === 'refused' || n.why === 'full' || n.why === 'closed' || n.why === 'too-frequent'
+      endRoom(text, info ? 'info' : 'error')
+      return
+    }
+  }
+}
+
+/** Katılan: doğrulanmış teklife cevap üretip gönderir; bağlantı süresi burada başlar. */
+async function answerFriendOffer(key: number, sdp: string) {
+  if (!local || joinLink) return
+  const my = gen
+  room.joinStep = 'connecting'
+  let l: Link | null = null
+  // Aynı oda neslinde olmak aynı katılma işleminin sürdüğü anlamına gelmez: karşılama gelince
+  // (`onWelcome`) deneme biter; geciken sonuçlar ondan sonra hiçbir şey yapmaz.
+  const active = () => !stale(my) && room.phase === 'joining' && room.join.via === 'friend' && guestKey === key && joinLink === l
+  try {
+    l = createLink({ id: 0 })
+    joinLink = l
+    // Kendi sesim karşılamaya (kesin kabul) kadar tutulur. SDP denetimi içeride.
+    const d = await l.peer.makeAnswer(sdp, local.stream, true)
+    if (!active()) return
+    const r = await joinAnswer(key, d.sdp)
+    if (!active()) return
+    if (!r.ok) {
+      endRoom(r.text, 'error')
+      return
+    }
+    clearTimeout(joinTimer)
+    joinTimer = setTimeout(() => {
+      if (!stale(my) && room.phase === 'joining')
+        endRoom(
+          "Oda sahibine bağlanılamadı (zaman aşımı). Ağlarınız arasında doğrudan bağlantı mümkün olmayabilir; farklı bir ağ (ör. telefonun hotspot'u) deneyin.",
+          'error',
+        )
+    }, CONNECT_TIMEOUT_MS)
+  } catch (e) {
+    if (active()) endRoom(`Oda sahibinin bağlantı bilgisi kullanılamadı: ${redactConn(errText(e))}`, 'error')
+  }
+}
+
 /** Reaktif bağları kurar (App açılışında bir kez). Dönen işlev bağları ve açık odayı kapatır. */
 export function initRoom(): () => void {
+  setJoinHandler(onJoinNotice)
   const stop = $effect.root(() => {
+    // Oda durumu (sahiplik, kişi sayısı, kodla bekleyen davetler, kip) değişince Rust'a bildirilir.
+    $effect(() => {
+      void [room.isHost, room.phase, room.leaving, room.members.length, room.invites.map((i) => i.step), settings.account.joinMode, joinAvailable()]
+      untrack(sendReport)
+    })
     $effect(() => {
       void [room.muted, room.deafened, room.phase, room.micIssue, room.leaving, settings.mode, ptt.open, ptt.running, system.locked, room.noiseActive]
       applyGate()
@@ -1551,5 +2167,8 @@ export function initRoom(): () => void {
   return () => {
     stop()
     teardown()
+    clearTimeout(reportRetry)
+    reportRetry = undefined
+    setJoinHandler(null)
   }
 }

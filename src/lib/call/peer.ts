@@ -220,7 +220,55 @@ export class Peer {
     for (const t of stream.getAudioTracks()) this.pc.addTrack(t, stream)
   }
 
+  /** Tutulan (henüz gönderilmeyen) ses parçası ve onu alacak gönderici; `held === null`: tutulmuyor.
+   *  Tutulurken `replaceTrack` (mikrofon değişimi) göndericiye değil yalnızca buraya yazar. */
+  private held: MediaStreamTrack | null = null
+  private heldSender: RTCRtpSender | null = null
+  private releasing: Promise<void> | null = null
+
+  /** Ses akışı bağlantıya (SDP'ye) eklenir ama gönderici boştur: `releaseSend` çağrılana kadar
+   *  karşıya ses gitmez (yeniden görüşme gerekmez). Ses parçası yoksa hata (sessizce geçmez). */
+  attachHeld(stream: MediaStream): void {
+    const t = stream.getAudioTracks()[0]
+    if (!t) throw new Error('Mikrofon parçası yok.')
+    const tr = this.pc.addTransceiver('audio', { direction: 'sendrecv', streams: [stream] })
+    this.held = t
+    this.heldSender = tr.sender
+  }
+
+  /** Tutulan parçayı göndermeye başlar (tutulmuyorsa etkisiz; aynı anda ikinci çağrı ilkini bekler).
+   *  Bu sırada mikrofon değişirse son parça verilir. Başarısız olursa gönderici boşaltılır (yarım
+   *  kalmış bir parça gitmesin), son parça tutulmaya devam eder ve hata yükselir. */
+  releaseSend(): Promise<void> {
+    this.releasing ??= this.doRelease().finally(() => (this.releasing = null))
+    return this.releasing
+  }
+
+  private async doRelease(): Promise<void> {
+    const sender = this.heldSender
+    if (!this.held || !sender) return
+    try {
+      while (this.held) {
+        const t: MediaStreamTrack = this.held
+        await sender.replaceTrack(t)
+        if (this.held === t) this.held = null
+      }
+    } catch (e) {
+      await sender.replaceTrack(null).catch(() => undefined)
+      throw e
+    }
+    this.heldSender = null
+  }
+
+  get sendHeld(): boolean {
+    return this.held !== null
+  }
+
   async replaceTrack(track: MediaStreamTrack): Promise<void> {
+    if (this.held) {
+      this.held = track
+      return
+    }
     for (const s of this.pc.getSenders()) {
       if (s.track?.kind === 'audio' || s.track === null) await s.replaceTrack(track)
     }
@@ -238,17 +286,35 @@ export class Peer {
   }
 
   /** Katılan: gelen teklifi denetleyip uygular, cevap üretir. */
-  async makeAnswer(remoteOffer: string, local: MediaStream): Promise<LocalDescription> {
+  async makeAnswer(remoteOffer: string, local: MediaStream, hold = false): Promise<LocalDescription> {
     checkRemoteSdp(remoteOffer)
+    // Tutulan cevap: parça ilk beklemeden önce tutulur, böylece bu arada mikrofon değişirse
+    // `replaceTrack` göndericiye değil tutulan parçaya yazar.
+    if (hold) {
+      const t = local.getAudioTracks()[0]
+      if (!t) throw new Error('Mikrofon parçası yok.')
+      this.held = t
+    }
     // Yalnızca geliştirme testleri: karşı tarafa ulaşılamayan (ör. NAT'ın düşürdüğü) adayları taklit eder.
     if (import.meta.env.DEV && (globalThis as { __ALP_E2E__?: { breakRemote?: boolean } }).__ALP_E2E__?.breakRemote) {
       remoteOffer = remoteOffer.replace(/^(a=candidate:\S+ \d+ \S+ \d+ \S+ )\d+/gm, (_, p: string) => `${p}40999`)
     }
     await this.pc.setRemoteDescription({ type: 'offer', sdp: remoteOffer })
     this.remote = remoteCandidates(remoteOffer)
-    this.attach(local)
+    if (hold) this.bindHeldAnswer(local)
+    else this.attach(local)
     await this.pc.setLocalDescription(await this.pc.createAnswer())
     return this.finishDescription()
+  }
+
+  /** Cevap tarafı, tutulan ses: teklifin ses bölümü gönderen-alan olur, gönderici boş kalır. Ses
+   *  bölümü bulunamazsa güvenli tarafta kalınır: hata (normal `attach`'e düşülmez). */
+  private bindHeldAnswer(local: MediaStream) {
+    const tr = this.pc.getTransceivers().find((x) => x.receiver.track.kind === 'audio' && x.currentDirection !== 'stopped')
+    if (!tr) throw new Error('Teklifte ses bölümü yok.')
+    tr.direction = 'sendrecv'
+    tr.sender.setStreams?.(local)
+    this.heldSender = tr.sender
   }
 
   /** Teklif gönderilmiş ve cevap bekleniyor mu (mesh'te gelen cevabın doğrulanması için). */

@@ -666,3 +666,5 @@ async fn member_with_rights_invites_and_reregisters() {
     a.until("C added by the new invite", |v| has(v, &cid, |f| f.presence.mutual && f.verified)).await;
     assert_eq!(c.flows.view().account, Some(cid));
 }
+
+mod join_flow;

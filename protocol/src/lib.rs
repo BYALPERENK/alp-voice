@@ -14,6 +14,7 @@ pub mod cert;
 pub mod code;
 mod error;
 pub mod fields;
+pub mod join;
 pub mod keys;
 pub mod nick;
 pub mod profile;
