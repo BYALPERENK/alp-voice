@@ -502,6 +502,26 @@ async fn friend_code_between_members() {
             m => panic!("{m:?}"),
         }
     }
+    // The same member's identical repeat is still a success, without a new proof for D; a changed
+    // repeat or anyone else is refused.
+    send_rid(&mut wa, &Client::InviteRedeem { token: secret.token(), profile: profile.raw().to_vec(), bind: tag }, 7).await;
+    assert_eq!(recv_skip_friend(&mut wa).await, Server::Ok { rid: Some(7) });
+    expect_silent(&mut wd).await;
+    send(&mut wa, &Client::InviteRedeem { token: secret.token(), profile: renamed.raw().to_vec(), bind: tag }).await;
+    assert_eq!(error_code(&recv_skip_friend(&mut wa).await), ErrorCode::InviteInvalid);
+    send(&mut wb, &Client::InviteRedeem { token: secret.token(), profile: bp.raw().to_vec(), bind: tag }).await;
+    assert_eq!(error_code(&recv_skip_friend(&mut wb).await), ErrorCode::InviteInvalid);
+    // Only the bind value changed: refused.
+    let mut other_bind = tag;
+    other_bind[0] ^= 1;
+    send(&mut wa, &Client::InviteRedeem { token: secret.token(), profile: profile.raw().to_vec(), bind: other_bind }).await;
+    assert_eq!(error_code(&recv_skip_friend(&mut wa).await), ErrorCode::InviteInvalid);
+    // After expiry + REDEEMED_KEEP the record no longer counts, even before the sweep removes it.
+    let later = alp_voice_server::conn::now_secs() + Limits::default().invite_ttl.as_secs() + alp_voice_server::db::REDEEMED_KEEP + 1;
+    let lim = s.st.invite_limits();
+    let r = s.st.db().redeem_friend(&secret.invite_id(), &a.id(), a.cert.raw(), profile.raw(), &tag, later, lim).unwrap();
+    assert_eq!(r.map(|_| ()), Err(alp_voice_server::db::RedeemError::Invalid));
+    s.st.db().sweep(later).unwrap();
     send(&mut wa, &Client::InviteRedeem { token: secret.token(), profile: profile.raw().to_vec(), bind: tag }).await;
     assert_eq!(error_code(&recv_skip_friend(&mut wa).await), ErrorCode::InviteInvalid);
     let mc = member_invite(&mut wa, &a, "Ali").await;

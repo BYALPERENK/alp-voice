@@ -121,7 +121,8 @@ pub struct Config {
 #[derive(Debug)]
 pub enum Inbound {
     /// Oturum kuruldu; bu bağlantının ilk olayı. `registered`: bu girişle hesap kaydı tamamlandı.
-    Ready { ready: Box<Ready>, registered: bool },
+    /// `session`: oturum numarası ([`ClientHandle::request_in`] ile o oturuma istek gönderilir).
+    Ready { ready: Box<Ready>, registered: bool, session: u64 },
     /// Oturum sırasında sunucunun kendiliğinden gönderdiği mesaj (friend, invite, proof, msg).
     Event(Server),
     Status(Status),
@@ -182,6 +183,9 @@ enum Control {
     /// Devralma tıklamasının sıra numarası (bkz. [`Shared::takeover_clicks`]).
     Takeover(u64),
     RetryNow,
+    /// Açık oturumu ya da süren denemeyi bırakıp hemen yeniden bağlan (hesap dosyası değişti:
+    /// yeni anahtar, yeni kayıt kodu). Durmuş bağlantıyı da yeniden dener; kapalıysa bir şey yapmaz.
+    Reconnect,
     Shutdown,
 }
 
@@ -249,9 +253,20 @@ impl ClientHandle {
         self.status.clone()
     }
 
+    /// Açık oturumun numarası; oturum yoksa 0.
+    pub fn session(&self) -> u64 {
+        self.counters.online.load(Ordering::SeqCst)
+    }
+
+    /// İsteği şu anki oturumda gönderir.
     pub async fn request(&self, msg: Client) -> Result<Server, ReqError> {
-        let session = self.counters.online.load(Ordering::SeqCst);
-        if session == 0 {
+        self.request_in(self.session(), msg).await
+    }
+
+    /// İsteği yalnızca `session` numaralı oturumda gönderir; o oturum bittiyse `NotConnected`.
+    /// Üst katman, `ready`'sini işlediği oturuma bağlı kalmak için bunu kullanır.
+    pub async fn request_in(&self, session: u64, msg: Client) -> Result<Server, ReqError> {
+        if session == 0 || session != self.session() {
             return Err(ReqError::NotConnected);
         }
         let (reply, rx) = oneshot::channel();
@@ -272,6 +287,10 @@ impl ClientHandle {
 
     pub fn retry_now(&self) {
         let _ = self.control.send(Control::RetryNow);
+    }
+
+    pub fn reconnect(&self) {
+        let _ = self.control.send(Control::Reconnect);
     }
 
     pub fn shutdown(&self) {
@@ -448,6 +467,13 @@ impl Ctl {
                     self.stop = None;
                     return true;
                 }
+                Some(Cmd::Control(Control::Reconnect)) => {
+                    if self.enabled {
+                        self.stop = None;
+                        self.backoff.reset();
+                        return true;
+                    }
+                }
             }
         }
     }
@@ -465,6 +491,7 @@ impl Ctl {
                         self.disable();
                         return Err(Outcome::Again);
                     }
+                    Some(Cmd::Control(Control::Reconnect)) => return Err(Outcome::Again),
                     Some(Cmd::Control(Control::Enable(true) | Control::RetryNow)) => {}
                     Some(Cmd::Control(Control::Takeover(n))) => self.takeover_wanted = self.takeover_wanted.max(n),
                     Some(Cmd::Request(r)) => {
@@ -569,7 +596,7 @@ impl Ctl {
                 self.sessions += 1;
                 inbox.reject_queued();
                 self.counters.online.store(self.sessions, Ordering::SeqCst);
-                if !self.emit(Inbound::Ready { ready, registered: registering }) {
+                if !self.emit(Inbound::Ready { ready, registered: registering, session: self.sessions }) {
                     self.counters.online.store(0, Ordering::SeqCst);
                     inbox.reject_queued();
                     return lost("event queue full");
@@ -659,6 +686,7 @@ impl Ctl {
                     }
                     // Zaten bağlı: devralma tıklaması tüketilir (saklanmaz).
                     Some(Cmd::Control(Control::Takeover(n))) => self.takeover_used = self.takeover_used.max(n),
+                    Some(Cmd::Control(Control::Reconnect)) => break Outcome::Again,
                     Some(Cmd::Control(Control::Enable(true) | Control::RetryNow)) => {}
                     Some(Cmd::Request(Request { reply, session: s, .. })) if s != session => {
                         let _ = reply.send(Err(ReqError::NotConnected));
@@ -716,6 +744,7 @@ impl Ctl {
                         return Err(Outcome::Again);
                     }
                     Some(Control::Takeover(n)) => self.takeover_used = self.takeover_used.max(n),
+                    Some(Control::Reconnect) => return Err(Outcome::Again),
                     Some(Control::Enable(true) | Control::RetryNow) => {}
                 },
             }

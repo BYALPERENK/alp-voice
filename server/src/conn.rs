@@ -96,7 +96,36 @@ pub async fn run(socket: WebSocket, st: Shared, permit: UnauthPermit) {
         session(&st, &mut stream, &out, close_rx, &m, &mut rate, &mut rate_large).await;
     }
     drop(guard);
-    let _ = writer.await;
+    if let Ok(true) = writer.await {
+        drain_until_peer_closes(&mut stream).await;
+    }
+}
+
+/// What the peer may still send after our close frame before we stop waiting for its answer.
+const DRAIN_FRAMES: usize = 64;
+const DRAIN_BYTES: usize = 64 * 1024;
+
+/// After our close frame: reads (and drops) what the peer still sends until it answers with its
+/// own close or goes away, for at most [`CLOSE_FLUSH`] and a small frame/byte budget. Closing the
+/// socket with unread input turns the TCP close into a reset, and a reset can make the peer
+/// discard data it has received but not yet read, e.g. the final `replaced` message.
+async fn drain_until_peer_closes(stream: &mut SplitStream<WebSocket>) {
+    let _ = tokio::time::timeout(CLOSE_FLUSH, async {
+        let mut bytes = 0usize;
+        for _ in 0..DRAIN_FRAMES {
+            let Some(Ok(m)) = stream.next().await else { return };
+            let len = match &m {
+                Message::Close(_) => return,
+                Message::Text(t) => t.len(),
+                Message::Binary(b) | Message::Ping(b) | Message::Pong(b) => b.len(),
+            };
+            bytes += len;
+            if bytes > DRAIN_BYTES {
+                return;
+            }
+        }
+    })
+    .await;
 }
 
 // ------------------------------------------------------------------ reading
@@ -511,7 +540,9 @@ fn handle(st: &Shared, out: &Outbox, me: &Member, rid: Option<u32>, msg: Client)
             let token_id = keys::invite_id(&token);
             let res = st.db().redeem_friend(&token_id, &me.account, cert.raw(), profile.raw(), &bind, now_secs(), st.invite_limits());
             match res {
-                Ok(Ok(inv)) => {
+                // Completed and acknowledged earlier: the inviter already has it.
+                Ok(Ok(None)) => ok(out, rid),
+                Ok(Ok(Some(inv))) => {
                     ok(out, rid);
                     if let Some(inviter) = inv.inviter {
                         st.send_to(&inviter, &Server::Invite(invite_info(&inv, InviteStatus::Used)));
@@ -709,14 +740,15 @@ async fn send_bounded(sink: &mut SplitSink<WebSocket, Message>, m: Message) -> b
 /// end (bounded by [`SEND_TIMEOUT`]); closing never cancels it halfway. On close it flushes
 /// what is still queued (e.g. a final `replaced`, `busy` or error) for at most
 /// [`CLOSE_FLUSH`], then sends a close frame. Queue byte counters are released by dropping
-/// each [`Queued`], whatever path it takes.
+/// each [`Queued`], whatever path it takes. Returns whether our close frame went out (only then
+/// is it worth waiting for the peer's answer).
 async fn writer(
     mut sink: SplitSink<WebSocket, Message>,
     mut rx: mpsc::UnboundedReceiver<Queued>,
     mut close: watch::Receiver<bool>,
     closer: Closer,
     ping: Duration,
-) {
+) -> bool {
     let mut tick = tokio::time::interval(ping);
     tick.tick().await;
     loop {
@@ -736,19 +768,20 @@ async fn writer(
             // reader stops acting for a client that can no longer hear the answers.
             closer.close();
             rx.close();
-            return;
+            return false;
         }
     }
     // Closing: stop new messages, flush what is queued, then the close frame.
     rx.close();
-    let _ = tokio::time::timeout(CLOSE_FLUSH, async {
+    let closed = tokio::time::timeout(CLOSE_FLUSH, async {
         while let Some(q) = rx.recv().await {
             if sink.send(Message::Text(q.text.clone().into())).await.is_err() {
-                return;
+                return false;
             }
         }
-        let _ = sink.send(Message::Close(None)).await;
+        sink.send(Message::Close(None)).await.is_ok()
     })
     .await;
     // Anything still queued is dropped with `rx`, releasing its bytes.
+    matches!(closed, Ok(true))
 }

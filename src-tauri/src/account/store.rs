@@ -135,15 +135,20 @@ pub struct PendingRegister {
     pub inviter: Option<Id>,
 }
 
-/// Üyeyken yapıştırılan arkadaş kodu (`ALPA1`), sunucu cevabı alınana kadar. Davet eden o anda
-/// "onay bekliyor" olarak sabitlenmiştir. Cevap gelmeden bağlantı koparsa aynı kullanım
-/// (aynı belirteç, profil ve bağlama değeri) bir kez daha gönderilir.
+/// Üyeyken yapıştırılan arkadaş kodu (`ALPA1`), sunucu kesin cevap verene kadar. Arkadaş
+/// listesine bu sırada dokunulmaz (yedeğe de girmez); davet eden yalnızca burada durur ve
+/// sunucuya arkadaş olarak bildirilir. Kesin başarıda listeye eklenir (ya da onaylanır), kesin
+/// rette yalnızca bu kayıt silinir. Cevap alınamazsa aynı kullanım (aynı belirteç, profil ve
+/// bağlama değeri) her girişte yinelenir; sunucu tamamlanmış kullanımın yinelemesine de başarı der.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PendingRedeem {
     pub secret: Secret<16>,
     #[serde(with = "b64::array")]
     pub inviter: Id,
+    /// Koddaki nesil (alt sınır) ve doğrulanmamış ad önizlemesi.
+    pub generation: u32,
+    pub nick: String,
     /// Kullanımda gönderilen profil (yinelemede aynısı gider).
     #[serde(with = "b64::bytes")]
     pub profile: Vec<u8>,
@@ -237,21 +242,10 @@ impl AccountFile {
         }
         let mut seen = HashSet::new();
         for f in &self.friends {
-            if f.account == self.account || !seen.insert(f.account) || f.generation == 0 {
+            if !seen.insert(f.account) {
                 return Err("friend list".into());
             }
-            if alp_protocol::nick::validate(&f.nick).is_err() {
-                return Err("friend nickname".into());
-            }
-            if let Some(raw) = &f.cert {
-                let c = Cert::parse(raw).map_err(|e| format!("friend certificate: {e}"))?;
-                if c.account() != &f.account || c.generation() != f.generation {
-                    return Err("friend certificate does not match the record".into());
-                }
-            }
-            if f.nick_version.is_some_and(|(g, s)| g == 0 || s == 0 || g > f.generation) {
-                return Err("friend profile version".into());
-            }
+            check_friend(f, &self.account)?;
         }
         let mut seen = HashSet::new();
         for i in &self.invites {
@@ -266,9 +260,16 @@ impl AccountFile {
             return Err("duplicate ids".into());
         }
         if let Some(r) = &self.pending_redeem {
-            if self.friend(&r.inviter).is_none() {
-                return Err("pending redeem without its friend".into());
-            }
+            let probe = Friend {
+                account: r.inviter,
+                generation: r.generation,
+                cert: None,
+                nick: r.nick.clone(),
+                nick_version: None,
+                added: 0,
+                confirmed: true,
+            };
+            check_friend(&probe, &self.account).map_err(|e| format!("pending redeem: {e}"))?;
             Profile::parse(&r.profile, &cert, &addr).map_err(|e| format!("pending redeem profile: {e}"))?;
         }
         if self.pending_register.is_some() && self.pending_redeem.is_some() {
@@ -276,6 +277,26 @@ impl AccountFile {
         }
         Ok(())
     }
+}
+
+/// Tek bir arkadaş kaydının kendi içinde tutarlılığı (dosyada ve liste yedeğinde aynı kural).
+pub(crate) fn check_friend(f: &Friend, own: &Id) -> Result<(), String> {
+    if &f.account == own || f.generation == 0 || alp_protocol::keys::public_key(&f.account).is_err() {
+        return Err("friend record".into());
+    }
+    if alp_protocol::nick::validate(&f.nick).is_err() {
+        return Err("friend nickname".into());
+    }
+    if let Some(raw) = &f.cert {
+        let c = alp_protocol::cert::Cert::parse(raw).map_err(|e| format!("friend certificate: {e}"))?;
+        if c.account() != &f.account || c.generation() != f.generation {
+            return Err("friend certificate does not match the record".into());
+        }
+    }
+    if f.nick_version.is_some_and(|(g, s)| g == 0 || s == 0 || g > f.generation) {
+        return Err("friend profile version".into());
+    }
+    Ok(())
 }
 
 fn all_unique(ids: &[Id]) -> bool {
@@ -617,7 +638,7 @@ pub(crate) mod tests {
                 expires: 99,
             }],
             friends: vec![Friend {
-                account: [9; 32],
+                account: Seed::from_bytes([9; 16]).account_id(),
                 generation: 2,
                 cert: None,
                 nick: "Veli".into(),
@@ -755,7 +776,7 @@ pub(crate) mod tests {
         refuse(&mut s, &|a| {
             for i in 0..=MAX_FRIENDS {
                 let mut f = a.friends[0].clone();
-                f.account = [(i % 256) as u8, (i / 256) as u8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2];
+                f.account = Seed::from_bytes([(i % 256) as u8, (i / 256) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]).account_id();
                 a.friends.push(f);
             }
         });

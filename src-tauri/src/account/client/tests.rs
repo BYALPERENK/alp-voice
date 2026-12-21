@@ -2,62 +2,16 @@
 //! zamanlama/kopma durumları için betikli sahte bir sunucuya karşı.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 
-use alp_protocol::code::{self, InviteCode};
+use alp_protocol::code::InviteCode;
 use alp_protocol::keys::{Seed, new_device_key};
 use alp_protocol::profile::Profile;
 use alp_protocol::wire::InviteKind;
-use alp_voice_server::config::{Config as ServerConfig, Limits};
 use tokio::task::JoinHandle;
 
 use super::*;
 use crate::account::store::{AccountFile, Machines, PendingRegister, SCHEMA, Secret};
-
-const ADDR: &str = "localhost";
-static N: AtomicU32 = AtomicU32::new(0);
-
-fn temp_dir(name: &str) -> PathBuf {
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    let d = std::env::temp_dir().join(format!("alp-voice-client-{name}-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
-}
-
-// ------------------------------------------------------------------ gerçek sunucu
-
-struct TestServer {
-    port: u16,
-    st: alp_voice_server::state::Shared,
-    _stop: tokio::sync::oneshot::Sender<()>,
-}
-
-async fn server() -> TestServer {
-    let cfg = ServerConfig {
-        address: ServerAddr::parse(ADDR).unwrap(),
-        listen: "127.0.0.1:0".parse().unwrap(),
-        data_dir: temp_dir("server"),
-        trusted_proxies: vec![],
-        proxy_header: "x-forwarded-for".into(),
-        limits: Limits::default(),
-    };
-    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-    let (bound, st, _h) = alp_voice_server::start(cfg, async move {
-        let _ = rx.await;
-    })
-    .await
-    .unwrap();
-    TestServer { port: bound.port(), st, _stop: tx }
-}
-
-fn first_invite(st: &alp_voice_server::state::Shared) -> InviteCode {
-    let (ok, text) = alp_voice_server::admin::run_command(st, "first-invite", &[]);
-    assert!(ok, "{text}");
-    let c = text.split_whitespace().find(|w| w.starts_with("ALPU1.")).expect("code in output");
-    code::decode(c).unwrap()
-}
+use crate::account::testutil::{ADDR, first_invite, server, temp_dir};
 
 /// Uygulamanın hesap açarken yazacağı dosya (3d'deki akışın test kopyası).
 fn account_for(seed: &Seed, c: Option<&InviteCode>, nick: &str) -> AccountFile {
@@ -131,7 +85,7 @@ impl App {
 
     async fn ready(&mut self) -> (Box<Ready>, bool) {
         match self.wait("ready", |e| matches!(e, Inbound::Ready { .. })).await {
-            Inbound::Ready { ready, registered } => (ready, registered),
+            Inbound::Ready { ready, registered, .. } => (ready, registered),
             _ => unreachable!(),
         }
     }

@@ -62,7 +62,19 @@ CREATE TABLE IF NOT EXISTS friends(
   PRIMARY KEY(owner, friend)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS friends_by_friend ON friends(friend);
+CREATE TABLE IF NOT EXISTS redeemed(
+  invite BLOB PRIMARY KEY CHECK(length(invite) = 32),
+  redeemer BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  cert BLOB NOT NULL,
+  profile BLOB NOT NULL,
+  bind BLOB NOT NULL,
+  until INTEGER NOT NULL
+);
 ";
+
+/// How long a completed friend-code use is remembered after the code's expiry, so that the
+/// redeemer's identical retry (its answer was lost) still succeeds after the inviter acknowledged.
+pub const REDEEMED_KEEP: u64 = 30 * 24 * 3600;
 
 const OPEN: i64 = 0;
 const USED: i64 = 1;
@@ -387,7 +399,9 @@ impl Db {
         Ok(Ok(inv))
     }
 
-    /// Existing member uses a friend code.
+    /// Existing member uses a friend code. `Ok(Some(invite))`: used now (or the same use repeated
+    /// while its proof is pending) — tell the inviter. `Ok(None)`: the same use was completed and
+    /// acknowledged earlier — nothing to tell anyone.
     #[allow(clippy::too_many_arguments)]
     pub fn redeem_friend(
         &mut self,
@@ -398,12 +412,21 @@ impl Db {
         bind: &Id,
         now: u64,
         lim: InviteLimits,
-    ) -> DbResult<Result<Invite, RedeemError>> {
+    ) -> DbResult<Result<Option<Invite>, RedeemError>> {
         let tx = self.c.transaction()?;
         let inv = tx
             .query_row(&format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"), [&token_id[..]], invite_row)
             .optional()?;
-        let Some(inv) = inv else { return Ok(Err(RedeemError::Invalid)) };
+        let Some(inv) = inv else {
+            // The row is gone after the inviter's acknowledgement; an identical repeat by the
+            // same member is still a success (only the redeemer can produce this bind value).
+            let done: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM redeemed WHERE invite = ?1 AND redeemer = ?2 AND cert = ?3 AND profile = ?4 AND bind = ?5 AND until > ?6)",
+                params![&token_id[..], &redeemer[..], cert, profile, &bind[..], sql_time(now)],
+                |r| r.get(0),
+            )?;
+            return Ok(if done { Ok(None) } else { Err(RedeemError::Invalid) });
+        };
         // The same member repeating exactly the same use whose answer was lost: the proof is
         // already stored, report success again (the live notice to the inviter then carries the
         // same content as the stored proof). Anything else is a second use. Once the inviter
@@ -415,7 +438,7 @@ impl Db {
                 |r| r.get(0),
             )?;
             if same {
-                return Ok(Ok(inv));
+                return Ok(Ok(Some(inv)));
             }
         }
         if let Some(e) = check_usable(&inv, InviteKind::Friend, now) {
@@ -437,7 +460,7 @@ impl Db {
             params![&token_id[..], &inviter[..], &redeemer[..], cert, profile, &bind[..]],
         )?;
         tx.commit()?;
-        Ok(Ok(inv))
+        Ok(Ok(Some(inv)))
     }
 
     /// Open, not yet expired invites of an account.
@@ -528,6 +551,7 @@ impl Db {
         for inv in &expired {
             delete_and_refund(&tx, inv)?;
         }
+        tx.execute("DELETE FROM redeemed WHERE until <= ?1", [sql_time(now)])?;
         tx.commit()?;
         Ok(expired)
     }
@@ -540,9 +564,20 @@ impl Db {
             .collect()
     }
 
-    /// The inviter processed a proof: the proof and its used invite are deleted.
+    /// The inviter processed a proof: the proof and its used invite are deleted. A friend-code
+    /// use is remembered (see [`REDEEMED_KEEP`]) so the redeemer's lost answer can be repeated.
     pub fn ack_proof(&mut self, invite: &Id, inviter: &Id) -> DbResult<bool> {
         let tx = self.c.transaction()?;
+        tx.execute(
+            &format!(
+                "INSERT OR REPLACE INTO redeemed(invite, redeemer, cert, profile, bind, until)
+                 SELECT p.invite, p.redeemer, p.cert, p.profile, p.bind, i.expires + ?3
+                 FROM proofs p JOIN invites i ON i.id = p.invite
+                 WHERE p.invite = ?1 AND p.inviter = ?2 AND i.kind = {}",
+                kind_to_int(InviteKind::Friend)
+            ),
+            params![&invite[..], &inviter[..], sql_time(REDEEMED_KEEP)],
+        )?;
         let n = tx.execute("DELETE FROM proofs WHERE invite = ?1 AND inviter = ?2", params![&invite[..], &inviter[..]])?;
         if n == 1 {
             tx.execute(&format!("DELETE FROM invites WHERE id = ?1 AND status = {USED}"), [&invite[..]])?;
