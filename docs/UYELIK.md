@@ -290,16 +290,16 @@ Ayarlar ortam değişkenleriyle verilir (Docker Compose `.env`): zorunlu olan ya
 
 - Docker: ayrı ağ, root olmayan kullanıcı, salt okunur dosya sistemi (yalnızca `/data` yazılabilir), `cap_drop: ALL`, `no-new-privileges`, 128 MB RAM, 0,5 CPU, süreç sınırı, günlük boyutu sınırı, otomatik yeniden başlatma, sağlık denetimi.
 - Port yalnızca `127.0.0.1`'e açılır; TLS mevcut ters vekildedir, ayrı alt alan adıyla. Vekilde WebSocket yükseltmesi, 60 sn'den uzun boşta kalma süresi, IP başına bağlantı sınırı ve bu alt alan adı için erişim günlüğünün kapatılması ayarlanır. İstemci IP'si vekilin başlığından yalnızca ayarda belirtilen vekil adresinden gelirse alınır.
-- SQLite WAL kipinde. Sunucu her gün kendi içinde tutarlı yedek alır, 7 tane saklar; VPS dışına kopyalamak yöneticinin işidir.
+- SQLite WAL kipinde. Sunucu her gün kendi içinde tutarlı yedek alır, 7 tane saklar; elle alınanlar ve geri yükleme öncesi kopyalar 7 gün sonra silinir. VPS dışına kopyalamak yöneticinin işidir. Geri yükleme sunucu dururken `alp-voice-server restore <dosya>` ile yapılır: yedek önce denetlenir (bütünlük, şema), bozuksa hiçbir şey değişmez; o anki veritabanı saklanıp WAL'ı dosyaya işlendikten sonra tek `rename` ile değiştirilir. Veri klasörünü aynı anda tek süreç kullanır (sunucu ya da geri yükleme; işletim sistemi kilidi). Okunamayan bir veritabanının ham dosyaları `damaged-…` klasöründe kalır, otomatik silinmez.
 - **Sınırı:** Aynı makinedeki başka bir site root yetkisiyle ele geçirilirse konteyner korumaz. O durumda da §2'deki "yapamaz" listesi geçerlidir.
-- RAM/CPU değerleri tahmindir; kurulumdan önce ölçülecek.
+- Ölçüm (2026-12-22, yerel WSL, 128 MB / 0,5 CPU sınırıyla, Caddy ve TLS üzerinden): 100 üye, hepsi birbirinin arkadaşı, 10'u hiç okumuyor, 90 kişi 1,5 saniyede bir oda durumu değiştiriyor: kopma yok, sunucunun en yüksek belleği 29 MB, CPU en çok ~%40 (tek çekirdeğin). Saniyede ~22 bin iletilik aşırı yükte bellek 63 MB'ı geçmedi, kuyruğu dolan bağlantılar kapatıldı. VPS'te yeniden ölçülecek.
 
 ### 8.4 Herkes kendi sunucusunu kurabilir
 
 Repoda hiçbir sunucu adresi, alan adı ya da anahtar bulunmaz; projenin sahibinin sunucusu da dahil. Her sunucu kendi arkadaş grubuna hizmet eder, sunucular birbirini tanımaz.
 
 - **Hazır kurulum iki biçimde gelir:**
-  - **Tek başına:** Docker Compose dosyası, sunucuyla birlikte Caddy'yi çalıştırır. Caddy, Let's Encrypt sertifikasını kendisi alır ve yeniler. Kurana düşen iş: alan adı kaydını VPS'e yönlendirmek, `.env` dosyasına alan adını yazmak, `docker compose up -d`, sonra `ilk-davet` komutu.
+  - **Tek başına:** Docker Compose dosyası, sunucuyla birlikte Caddy'yi çalıştırır. Caddy, Let's Encrypt sertifikasını kendisi alır ve yeniler. Sunucu internete çıkışı olmayan iç ağdadır; istemci IP'sini yalnızca Caddy'nin sabit adresinden kabul eder. Kurana düşen iş: alan adı kaydını VPS'e yönlendirmek, `.env` dosyasına alan adını yazmak, `docker compose up -d --build`, sonra `first-invite` komutu.
   - **Mevcut ters vekilin arkasında:** Sunucu yalnızca `127.0.0.1`'e açılır, TLS'i makinedeki nginx/Caddy/Traefik verir (§8.3). Yaygın vekiller için örnek ayar verilir.
 - **Kurulum rehberi** (`server/README.md`, İngilizce): gereksinimler (genel IP'li bir Linux makine, alan adı, 80/443 portları, Docker), adım adım kurulum, ilk davet, yedek alma ve geri yükleme, güncelleme, kaldırma, sunucunun gördüğü veriler. Ana README'den bağlantı verilir; uygulamanın üyeliksiz de tam çalıştığı orada açıkça yazılır.
 - Sunucuyu kuran kişi kendi sunucusunun yöneticisidir; ilk davet hakkı yalnızca onda olur.
@@ -307,7 +307,7 @@ Repoda hiçbir sunucu adresi, alan adı ya da anahtar bulunmaz; projenin sahibin
 
 ## 9. Gizlilik
 
-Hesap açmadan önce ve README'de yazılır: sunucu IP adresini, takma adı, arkadaşlıkları, çevrimiçi/oda durumunu görür; sesi görmez ve görüşme kaydı tutmaz. Hesap, kurtarma koduyla uygulamadan ya da yönetici tarafından silinebilir; kayıtlar yedeklerden en geç 7 günde çıkar (VPS dışına alınan kopyalar hariç). Arkadaşlar, katılınca birbirinin IP adresini görebilir (bugünküyle aynı). **Tek tıkla katılmada** bağlantı bilgisi (SDP) sunucunun üzerinden geçer: imzalıdır, sunucu değiştiremez ama **okuyabilir**; SDP'de iki tarafın IP adresleri (yerel ağ adresleri dahil) bulunur. Kodla davette bu bilgi sunucuya hiç gitmez. Bu, hesap açmadan önce ve README'de yazılır. Sunucu SDP'yi saklamaz (§8.1).
+Hesap açmadan önce ve README'de yazılır: sunucu IP adresini, takma adı, arkadaşlıkları, çevrimiçi/oda durumunu görür; sesi görmez ve görüşme kaydı tutmaz. Hesap, kurtarma koduyla uygulamadan ya da yönetici tarafından silinebilir; kayıtlar yedekler yenilendikçe, normalde 7 günde çıkar (VPS dışına alınan kopyalar hariç). Arkadaşlar, katılınca birbirinin IP adresini görebilir (bugünküyle aynı). **Tek tıkla katılmada** bağlantı bilgisi (SDP) sunucunun üzerinden geçer: imzalıdır, sunucu değiştiremez ama **okuyabilir**; SDP'de iki tarafın IP adresleri (yerel ağ adresleri dahil) bulunur. Kodla davette bu bilgi sunucuya hiç gitmez. Bu, hesap açmadan önce ve README'de yazılır. Sunucu SDP'yi saklamaz (§8.1).
 
 ## 10. Testler
 

@@ -24,6 +24,9 @@ pub struct AppState {
     pub cfg: Config,
     auth: Mutex<()>,
     db: Mutex<Db>,
+    /// Held as long as the database is open (see [`crate::lock_data_dir`]); after `db`, so it is
+    /// released last.
+    _data_lock: Option<std::fs::File>,
     sessions: Mutex<HashMap<Id, Session>>,
     next_conn: AtomicU64,
     /// Bytes waiting in all send queues together.
@@ -48,12 +51,13 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
-    pub fn new(cfg: Config, db: Db) -> Shared {
+    pub fn new(cfg: Config, db: Db, data_lock: Option<std::fs::File>) -> Shared {
         let unauth = UnauthPool::new(cfg.limits.unauth_total, cfg.limits.unauth_per_ip);
         Arc::new(AppState {
             cfg,
             auth: Mutex::new(()),
             db: Mutex::new(db),
+            _data_lock: data_lock,
             sessions: Mutex::new(HashMap::new()),
             next_conn: AtomicU64::new(1),
             queued_total: Arc::new(AtomicUsize::new(0)),
@@ -303,7 +307,7 @@ mod tests {
             proxy_header: "x-forwarded-for".into(),
             limits: Limits { queue_per_conn: per_conn, queue_total: total, ..Limits::default() },
         };
-        AppState::new(cfg, Db::open_in_memory().unwrap())
+        AppState::new(cfg, Db::open_in_memory().unwrap(), None)
     }
 
     #[test]

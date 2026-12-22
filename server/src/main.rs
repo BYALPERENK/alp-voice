@@ -1,10 +1,10 @@
-//! `alp-voice-server [serve]` · `alp-voice-server admin <command>` · `alp-voice-server healthcheck`
+//! `alp-voice-server [serve]` · `admin <command>` · `restore <backup>` · `healthcheck`
 
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use alp_voice_server::{admin, config};
+use alp_voice_server::{admin, config, conn, tasks};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn usage() -> String {
@@ -12,6 +12,8 @@ fn usage() -> String {
         "alp voice rendezvous server\n\n\
          Usage:\n  alp-voice-server [serve]          run the server (settings from ALP_* environment variables)\n  \
          alp-voice-server admin <command>  talk to the running server\n  \
+         alp-voice-server restore <backup> replace the database with a file from <data>/backups, or with\n                                    \
+         standard input if <backup> is `-` (only while the server is stopped)\n  \
          alp-voice-server healthcheck      exit 0 if the server answers on ALP_LISTEN\n\n{}",
         admin::USAGE
     )
@@ -29,6 +31,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         None | Some("serve") => rt.block_on(serve()),
         Some("admin") if args.len() >= 2 => rt.block_on(admin_cli(&args[1], &args[2..])),
+        Some("restore") if args.len() == 2 => restore(&args[1]),
         Some("healthcheck") => rt.block_on(healthcheck()),
         Some("-h" | "--help" | "help") => {
             println!("{}", usage());
@@ -92,6 +95,30 @@ async fn admin_cli(cmd: &str, args: &[String]) -> ExitCode {
         }
         Err(e) => {
             eprintln!("cannot reach the running server (is it running, and is ALP_DATA the same?): {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn restore(name: &str) -> ExitCode {
+    let dir = config::data_dir_from_env();
+    let res = if name == "-" {
+        tasks::restore(&dir, &mut std::io::stdin().lock(), conn::now_secs())
+    } else if name.contains(['/', '\\']) || name.starts_with('.') {
+        Err("give only the name of a file in the backups directory".into())
+    } else {
+        let path = dir.join("backups").join(name);
+        std::fs::File::open(&path)
+            .map_err(|e| format!("cannot open {}: {e}", path.display()))
+            .and_then(|mut f| tasks::restore(&dir, &mut f, conn::now_secs()))
+    };
+    match res {
+        Ok(text) => {
+            println!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
             ExitCode::FAILURE
         }
     }

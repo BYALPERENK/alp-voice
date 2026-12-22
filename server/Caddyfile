@@ -1,0 +1,16 @@
+{
+	admin off
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Access logging stays off, so visitors' addresses are not recorded for every request.
+{$ALP_ADDRESS} {
+	handle /ws {
+		reverse_proxy server:8080
+	}
+	handle {
+		respond 404
+	}
+}

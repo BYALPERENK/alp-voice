@@ -667,6 +667,52 @@ pub fn backup_file(db_path: &Path, dest: &Path) -> DbResult<()> {
     Ok(())
 }
 
+/// `table.column` of every table.
+fn columns(c: &Connection) -> DbResult<Vec<String>> {
+    c.prepare("SELECT m.name || '.' || p.name FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table'")?
+        .query_map([], |r| r.get(0))?
+        .collect()
+}
+
+/// Writes everything still in the WAL into the database file, so that the file alone is
+/// complete. Only while nobody else uses the database.
+pub fn checkpoint(path: &Path) -> DbResult<()> {
+    let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let busy: i64 = c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    if busy != 0 {
+        return Err(rusqlite::Error::InvalidParameterName("the database is in use".into()));
+    }
+    Ok(())
+}
+
+/// The file's content is damaged (not a disk, lock or permission problem).
+pub fn is_damaged(e: &rusqlite::Error) -> bool {
+    matches!(e.sqlite_error_code(), Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase))
+}
+
+/// Checks that a file is an intact database of this server; returns its member count.
+pub fn check_backup(path: &Path) -> Result<u64, String> {
+    let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    let ok: String = c.query_row("PRAGMA integrity_check(1)", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if ok != "ok" {
+        return Err(ok);
+    }
+    let v: i64 = c.query_row("SELECT value FROM meta WHERE key = 'schema'", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if v != SCHEMA_VERSION {
+        return Err(format!("incompatible database schema (version {v}, this server uses {SCHEMA_VERSION})"));
+    }
+    let broken: bool = c.prepare("PRAGMA foreign_key_check").and_then(|mut s| s.exists([])).map_err(|e| e.to_string())?;
+    if broken {
+        return Err("records refer to accounts or invites that do not exist".into());
+    }
+    let has = columns(&c).map_err(|e| e.to_string())?;
+    let fresh = Connection::open_in_memory().and_then(|m| m.execute_batch(SCHEMA).and_then(|_| columns(&m))).map_err(|e| e.to_string())?;
+    if let Some(missing) = fresh.iter().find(|x| !has.contains(x)) {
+        return Err(format!("{missing} is missing"));
+    }
+    c.query_row("SELECT count(*) FROM accounts", [], |r| r.get::<_, i64>(0)).map(count).map_err(|e| e.to_string())
+}
+
 fn pending_proofs(tx: &rusqlite::Transaction, inviter: &Id) -> DbResult<u64> {
     tx.query_row("SELECT count(*) FROM proofs WHERE inviter = ?1", [&inviter[..]], |r| r.get::<_, i64>(0)).map(count)
 }

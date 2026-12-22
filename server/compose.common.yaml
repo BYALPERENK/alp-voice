@@ -1,0 +1,27 @@
+# Shared part of both setups (compose.yaml and compose.proxy.yaml); not used on its own.
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment:
+      ALP_ADDRESS: ${ALP_ADDRESS:?write your domain into server/.env}
+      ALP_MAX_MEMBERS: ${ALP_MAX_MEMBERS:-}
+      ALP_MAX_FRIENDS: ${ALP_MAX_FRIENDS:-}
+      ALP_MAX_OPEN_INVITES: ${ALP_MAX_OPEN_INVITES:-}
+      ALP_UNAUTH_TOTAL: ${ALP_UNAUTH_TOTAL:-}
+      ALP_UNAUTH_PER_IP: ${ALP_UNAUTH_PER_IP:-}
+    volumes:
+      - data:/data
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "3" }

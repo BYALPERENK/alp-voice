@@ -1,0 +1,7 @@
+# Only what the server build needs; .env and data never enter the build.
+*
+!protocol/Cargo.toml
+!protocol/src
+!server/Cargo.toml
+!server/Cargo.lock
+!server/src

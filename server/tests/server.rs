@@ -16,7 +16,7 @@ use alp_protocol::wire::{
 };
 use alp_voice_server::config::{Config, Limits};
 use alp_voice_server::state::Shared;
-use alp_voice_server::{admin, start};
+use alp_voice_server::{admin, start, tasks};
 use ed25519_dalek::SigningKey;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
@@ -823,4 +823,142 @@ async fn admin_socket_transport() {
     let (ok, text) = admin::client(&s.dir, "backup", &[]).await.unwrap();
     assert!(ok, "{text}");
     assert!(std::fs::read_dir(s.dir.join("backups")).unwrap().count() >= 1);
+}
+
+/// Content of a backup made now (the server also makes an early, still empty, daily one).
+fn manual_backup(s: &TestServer) -> Vec<u8> {
+    let (ok, text) = admin::run_command(&s.st, "backup", &[]);
+    assert!(ok, "{text}");
+    std::fs::read(text.strip_prefix("Backup written: ").unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn restore_replaces_only_with_a_good_backup() {
+    let s = server().await;
+    let (a, wa, b, wb) = two_friends(&s).await;
+    let good = manual_backup(&s);
+    drop((wa, wb));
+
+    // A stopped server's data directory: one member fewer than the backup, WAL left behind.
+    let dir = s.dir.with_extension("restore");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join(alp_voice_server::DB_FILE);
+    std::fs::write(&db, &good).unwrap();
+    let members = |p: &std::path::Path| alp_voice_server::db::Db::open(p).unwrap().member_count().unwrap();
+    {
+        let mut d = alp_voice_server::db::Db::open(&db).unwrap();
+        d.delete_account(&b.id(), false).unwrap();
+    }
+    assert_eq!(members(&db), 1);
+
+    // A real SQLite file of the right version whose tables are incomplete.
+    let partial = {
+        let p = dir.join("partial.db");
+        let c = rusqlite::Connection::open(&p).unwrap();
+        c.execute_batch(
+            "CREATE TABLE meta(key TEXT PRIMARY KEY, value INTEGER); INSERT INTO meta VALUES('schema', 1);
+             CREATE TABLE accounts(id BLOB PRIMARY KEY);",
+        )
+        .unwrap();
+        drop(c);
+        let b = std::fs::read(&p).unwrap();
+        std::fs::remove_file(&p).unwrap();
+        b
+    };
+
+    // Bad sources change nothing and leave no temporary file.
+    let mut torn = good.clone();
+    torn.truncate(good.len() / 2);
+    let mut flipped = good.clone();
+    let n = flipped.len();
+    flipped[4096..n].fill(0xA5);
+    let foreign = b"not a database, just some text that is long enough to look like a file".to_vec();
+    for (what, bytes) in [("empty", vec![]), ("torn", torn), ("damaged", flipped), ("foreign", foreign), ("partial", partial)] {
+        let r = tasks::restore(&dir, &mut &bytes[..], 1_798_675_200);
+        assert!(r.as_ref().is_err_and(|e| e.contains("nothing was changed")), "{what}: {r:?}");
+        assert_eq!(members(&db), 1, "{what}");
+        assert!(!dir.join("restore.tmp").exists() && !dir.join("backups").exists(), "{what}");
+    }
+
+    let text = tasks::restore(&dir, &mut &good[..], 1_798_675_200).unwrap();
+    assert!(text.contains("2 member(s)") && text.contains("before-restore-20261231-000000.db"), "{text}");
+    assert_eq!(members(&db), 2);
+    let d = alp_voice_server::db::Db::open(&db).unwrap();
+    assert!(d.accounts().unwrap().iter().any(|x| x.id == a.id() && x.admin));
+    drop(d);
+    let saved = dir.join("backups/before-restore-20261231-000000.db");
+    assert_eq!(members(&saved), 1);
+
+    // The main file is gone but its WAL is not: the WAL is kept, not applied and not lost.
+    std::fs::remove_file(&db).unwrap();
+    std::fs::write(dir.join("alp-voice.db-wal"), b"last commits").unwrap();
+    let text = tasks::restore(&dir, &mut &good[..], 1_798_675_202).unwrap();
+    assert!(text.contains("main file is missing"), "{text}");
+    let raw = dir.join("backups/damaged-20261231-000002");
+    assert_eq!(std::fs::read(raw.join("alp-voice.db-wal")).unwrap(), b"last commits");
+    assert!(!raw.join("alp-voice.db").exists());
+    assert_eq!(members(&db), 2);
+
+    // A damaged current database does not block the restore; its files are kept.
+    std::fs::write(&db, b"broken").unwrap();
+    let text = tasks::restore(&dir, &mut &good[..], 1_798_675_201).unwrap();
+    assert!(text.contains("is damaged"), "{text}");
+    assert_eq!(std::fs::read(dir.join("backups/damaged-20261231-000001/alp-voice.db")).unwrap(), b"broken");
+    assert_eq!(members(&db), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The state a killed server leaves: a commit that is only in the WAL.
+#[tokio::test]
+async fn restore_keeps_commits_that_are_only_in_the_wal() {
+    let s = server().await;
+    let (_a, wa, b, wb) = two_friends(&s).await;
+    let good = manual_backup(&s);
+    drop((wa, wb));
+    let dir = s.dir.with_extension("wal");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("live")).unwrap();
+    let live = dir.join("live").join(alp_voice_server::DB_FILE);
+    std::fs::write(&live, &good).unwrap();
+    let mut d = alp_voice_server::db::Db::open(&live).unwrap();
+    d.delete_account(&b.id(), false).unwrap();
+    let db = dir.join(alp_voice_server::DB_FILE);
+    let wal = dir.join("alp-voice.db-wal");
+    std::fs::copy(&live, &db).unwrap();
+    std::fs::copy(dir.join("live/alp-voice.db-wal"), &wal).unwrap();
+    drop(d);
+    assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+    let without_wal = dir.join("without.db");
+    std::fs::copy(&db, &without_wal).unwrap();
+    let members = |p: &std::path::Path| alp_voice_server::db::check_backup(p).unwrap();
+    assert_eq!(members(&without_wal), 2, "the deletion is only in the WAL");
+
+    let text = tasks::restore(&dir, &mut &good[..], 1_798_675_200).unwrap();
+    assert!(text.contains("before-restore-"), "{text}");
+    assert_eq!(members(&dir.join("backups/before-restore-20261231-000000.db")), 1, "saved copy includes the WAL");
+    assert_eq!(members(&db), 2);
+    assert!(!wal.exists());
+
+    // The checkpoint alone makes the file complete, so losing the WAL afterwards loses nothing.
+    std::fs::copy(&live, &db).unwrap();
+    let mut d = alp_voice_server::db::Db::open(&db).unwrap();
+    let _ = d.delete_account(&b.id(), false).unwrap();
+    drop(d);
+    alp_voice_server::db::checkpoint(&db).unwrap();
+    std::fs::copy(&db, &without_wal).unwrap();
+    assert_eq!(members(&without_wal), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn data_directory_belongs_to_one_process() {
+    let s = server().await;
+    let good = manual_backup(&s);
+    let r = tasks::restore(&s.dir, &mut &good[..], 1_798_675_200);
+    assert!(r.is_err_and(|e| e.contains("in use")));
+    assert!(!s.dir.join("restore.tmp").exists());
+    // A second server on the same data is refused too.
+    let cfg = Config { listen: "127.0.0.1:0".parse().unwrap(), ..s.st.cfg.clone() };
+    assert!(start(cfg, async {}).await.is_err_and(|e| e.contains("in use")));
 }

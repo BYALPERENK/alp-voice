@@ -22,13 +22,14 @@ pub fn router(st: Shared) -> Router {
 }
 
 /// Client IP: the TCP peer, or the proxy's header when the peer is a trusted proxy.
-/// For `x-forwarded-for` the rightmost entry is used: it is the one the trusted proxy added.
+/// For `x-forwarded-for` the rightmost entry (of the last such header) is used: it is the one
+/// the trusted proxy added.
 pub fn client_ip(cfg: &Config, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
     let peer_ip = peer.ip();
     if !cfg.trusted_proxies.contains(&peer_ip) {
         return peer_ip;
     }
-    let Some(v) = headers.get(cfg.proxy_header.as_str()).and_then(|v| v.to_str().ok()) else { return peer_ip };
+    let Some(v) = headers.get_all(cfg.proxy_header.as_str()).iter().next_back().and_then(|v| v.to_str().ok()) else { return peer_ip };
     let last = v.rsplit(',').next().unwrap_or("").trim();
     last.parse().unwrap_or(peer_ip)
 }
@@ -74,6 +75,8 @@ mod tests {
         assert_eq!(client_ip(&cfg(&["127.0.0.1"]), proxy, &h), "1.2.3.4".parse::<IpAddr>().unwrap());
         assert_eq!(client_ip(&cfg(&["127.0.0.1"]), other, &h), "9.9.9.9".parse::<IpAddr>().unwrap());
         assert_eq!(client_ip(&cfg(&[]), proxy, &h), "127.0.0.1".parse::<IpAddr>().unwrap());
+        h.append("x-forwarded-for", "5.6.7.8".parse().unwrap());
+        assert_eq!(client_ip(&cfg(&["127.0.0.1"]), proxy, &h), "5.6.7.8".parse::<IpAddr>().unwrap());
         h.insert("x-forwarded-for", "garbage".parse().unwrap());
         assert_eq!(client_ip(&cfg(&["127.0.0.1"]), proxy, &h), "127.0.0.1".parse::<IpAddr>().unwrap());
     }

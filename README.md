@@ -1,6 +1,6 @@
 # alp voice
 
-Peer-to-peer voice chat for small groups on Windows. No accounts and no servers: you connect by exchanging invite codes over any messenger, and the audio goes directly between the computers, encrypted. The interface is in Turkish.
+Peer-to-peer voice chat for small groups on Windows. No account or server is needed: you connect by exchanging invite codes over any messenger, and the audio goes directly between the computers, encrypted. The interface is in Turkish.
 
 ![A room with three people](docs/screenshot.png)
 
@@ -16,6 +16,12 @@ Get the zip from [Releases](../../releases/latest), unpack it into an empty fold
 - One person creates a room and makes a separate invite code for each guest. The guest pastes it into the app and sends back an answer code. Codes are single-use and valid for 10 minutes.
 - Up to 8 people, each connected directly to every other (WebRTC mesh, Opus audio, about 50 kbps per connection).
 - The only outside servers are public STUN servers (Google, Cloudflare), used to find each computer's public address. There is no relay (TURN), so on some networks (symmetric NAT, some mobile and corporate networks) a direct connection is not possible; the app warns about this when it creates a code.
+
+## Friends and one-click join (optional)
+
+A group of friends can run its own small server. Its members see who is online and join a friend's room without exchanging codes; the audio still goes directly between the computers. The app has no built-in server address, and membership is by invite only. Everything else works without it.
+
+To run one with Docker, see [server/README.md](server/README.md), which also lists what the server can see.
 
 ## Features
 

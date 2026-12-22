@@ -1,0 +1,22 @@
+# Setup B: only the server, for a machine that already runs a web server (nginx, Caddy, ...).
+# It listens on 127.0.0.1 and the existing web server provides TLS (see README.md).
+# Turned on by COMPOSE_FILE=compose.proxy.yaml in .env.
+name: alp-voice
+
+services:
+  server:
+    extends: { file: compose.common.yaml, service: server }
+    environment:
+      # Connections from the machine itself arrive from the network's gateway address, so every
+      # program on the machine is trusted to report visitors' addresses.
+      ALP_TRUSTED_PROXIES: ${ALP_TRUSTED_PROXIES:-${ALP_NET:-10.213.77}.1}
+    ports: ["127.0.0.1:${ALP_PORT:-8080}:8080"]
+    networks:
+      backend: { ipv4_address: "${ALP_NET:-10.213.77}.3" } # fixed: a web server in a container may remember it
+
+networks:
+  backend:
+    ipam: { config: [{ subnet: "${ALP_NET:-10.213.77}.0/28", gateway: "${ALP_NET:-10.213.77}.1" }] }
+
+volumes:
+  data:

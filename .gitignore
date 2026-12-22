@@ -13,6 +13,8 @@ dist
 /protocol/target/
 /server/target/
 /server/data/
+/server/.env
+/server/backups/
 /src-tauri/gen/schemas
 
 # Uygulamanın exe yanında oluşturduğu veri klasörü (geliştirmede de oluşabilir)
