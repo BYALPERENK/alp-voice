@@ -111,6 +111,7 @@ function rustPackages() {
     if (seen.has(key)) continue
     const p = pkgs.get(key)
     if (!p) throw new Error(`no manifest for ${key}`)
+    if (p.source === null) continue // our own crate in this repository (path dependency)
     const dir = path.dirname(p.manifest_path)
     let { texts, chosen } = pickTexts(name, dir, expr || '')
     if (!expr && p.license_file) texts = [path.resolve(dir, p.license_file)]
