@@ -7,8 +7,8 @@ There is no public server and no default address in the app: whoever wants one r
 ## What you need
 
 - A Linux machine with a public IP address (a small VPS is enough). The server itself is light (about 30 MB of memory with 100 busy members). Building it takes a few minutes and needs 2 GB of RAM (or 1 GB plus swap) and about 5 GB of free disk; `docker builder prune` frees most of that afterwards (it clears the build cache of all projects on the machine).
-- A domain or subdomain whose DNS record points directly to that machine, e.g. `voice.example.com`. A CDN in between (such as Cloudflare's proxy mode) is not covered here: all visitors would look like one address.
-- [Docker Engine](https://docs.docker.com/engine/install/) 28 or newer with the Compose plugin, and Git.
+- A domain or subdomain whose DNS record points directly to that machine, e.g. `voice.example.com`. A CDN in between makes all visitors look like one address unless you set it up; see [Behind Cloudflare](#behind-cloudflare).
+- [Docker Engine](https://docs.docker.com/engine/install/) 28 or newer with the Compose and Buildx plugins, and Git. Check with `docker compose version` and `docker buildx version`; Ubuntu's own `docker.io` package does not bring Buildx (install `docker-buildx`).
 
 ## Setup A: a machine without a web server
 
@@ -42,7 +42,7 @@ server {
     access_log off;
 
     location = /ws {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:8080/ws;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -82,7 +82,23 @@ networks:
 
 Use `alp-voice-server-1:8080` as the target, and set `ALP_TRUSTED_PROXIES=10.213.77.5` in `.env`. Start alp voice first, because it creates the network.
 
-**Switching between A and B:** stop a web server container that uses the network, run `docker compose down`, change `.env`, then start both again. The data stays.
+### Behind Cloudflare
+
+Tried with setup B and nginx on the machine, with the DNS record in proxy mode ("Proxied"). Add these lines to the `server` block above, so that nginx learns the visitor's real address:
+
+```nginx
+    # one line for every range on https://www.cloudflare.com/ips/ (IPv4 and IPv6)
+    set_real_ip_from 173.245.48.0/20;
+    real_ip_header CF-Connecting-IP;
+```
+
+- The ranges change from time to time; keep the list up to date.
+- A Cloudflare Origin certificate works only in proxy mode. If you switch the record to "DNS only", the apps cannot connect.
+- Cloudflare decrypts the traffic on its way, so it can see what the server sees (below). Tell your members.
+
+### Switching between A and B
+
+Stop a web server container that uses the network, run `docker compose down`, change `.env`, then start both again. The data stays.
 
 ## First account
 
@@ -94,9 +110,29 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://voice.example.com/ws    # shou
 docker compose exec server alp-voice-server admin first-invite
 ```
 
+Port 8080 must stay closed to the outside. Test it from another computer with the machine's IP address, not the domain (a CDN may answer on that port itself): `curl -m 5 http://<IP address>:8080/` should fail.
+
 In setup A, the first certificate can take a minute; if it does not arrive, see `docker compose logs caddy`.
 
 Paste the printed code into the app: **Ayarlar → Hesap → Üye ol**. This account is the administrator and can invite others from the app without a limit. The code works once and expires in 7 days.
+
+## Check visitors' addresses
+
+The server allows 5 connections per address that have not signed in yet. If the web server in front reports addresses wrongly, all members share that limit or anyone can get around it. Run this in a Bash shell on another computer:
+
+```sh
+ws_test() {
+  for i in $(seq 1 8); do
+    curl -s -N "$1" --http1.1 --max-time 4 -o /dev/null -w '%{http_code}\n' \
+      -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" \
+      -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "X-Forwarded-For: 198.51.100.$i" "$2" &
+  done | sort | uniq -c
+}
+ws_test -4 https://voice.example.com/ws
+ws_test -6 https://voice.example.com/ws    # only if both sides have IPv6
+```
+
+Each test should print 5 times `101` and 3 times `503`. Eight times `101` means the server believes a forged address. Test IPv4 and IPv6 separately, as here; otherwise the connections may be split between two addresses. While the test runs, a connection from another network should still get `101`.
 
 ## Administration
 
@@ -153,5 +189,6 @@ docker image rm alp-voice-server
 - It sees and stores: members' public keys and nicknames, who invited whom, who is friends with whom, open invites, and an encrypted copy of each member's friend list that it cannot read.
 - It sees but does not store: IP addresses (error logs of the web server may contain some), who is online, who is in a room with how many people. During a one-click join, the connection details of both computers (including local network addresses) pass through it; they are signed, so the server cannot change them.
 - It never sees voice, room conversations or members' private keys.
+- Messages between members are signed but not end-to-end encrypted. A CDN in front of the server can read them too.
 
 Deleted accounts leave the backups as these are replaced, normally within 7 days. Copies you made yourself are not affected.
