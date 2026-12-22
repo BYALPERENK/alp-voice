@@ -1,0 +1,81 @@
+# Test package from the membership branch, before it is merged: the exe that is checked by antivirus vendors
+# and tried by a few people. Not a release: no tag, nothing is published, read-only access.
+# Built from scratch (no cache), so the exe comes only from this commit and the locked dependencies.
+name: Test build
+
+on:
+  push:
+    branches: [uyelik]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Rust toolchain
+        run: rustup show active-toolchain
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: License notices up to date
+        run: node scripts/notices.mjs --check
+      - name: Build release exe
+        run: npx tauri build --no-bundle
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $dir = 'out/test/alp-voice'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item src-tauri/target/release/alp-voice.exe, LICENSE, THIRD-PARTY-NOTICES.txt $dir
+          (Get-Content packaging/OKU-BENI.txt -Raw -Encoding utf8).Replace('{VERSION}', $v) | Set-Content "$dir/OKU-BENI.txt" -Encoding utf8NoBOM -NoNewline
+          $exe = Get-Item "$dir/alp-voice.exe"
+          "VERSION=$v" >> $env:GITHUB_ENV
+          @(
+            "alp voice $v, commit $env:GITHUB_SHA"
+            ''
+            "- SHA-256 of alp-voice.exe: $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())"
+            "- Size: $($exe.Length) bytes"
+            "- Company name: $($exe.VersionInfo.CompanyName), version: $($exe.VersionInfo.FileVersion)"
+          ) | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      # Kaspersky support asks for a sample as an archive with the password "infected" when its product
+      # removes the file before it can be sent (support.kaspersky.com/15332). Same exe, only for that request.
+      - name: Sample for the antivirus vendor
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/sample | Out-Null
+          7z a -tzip -pinfected out/sample/alp-voice-sample.zip ./out/test/alp-voice/alp-voice.exe
+          if ($LASTEXITCODE -ne 0) { throw "7z exit code $LASTEXITCODE" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alp-voice-${{ env.VERSION }}-test
+          path: out/test/
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sample-for-kaspersky-support
+          path: out/sample/
+          if-no-files-found: error
+          retention-days: 30

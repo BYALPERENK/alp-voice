@@ -22,7 +22,26 @@ Nasıl görüşülür
    oda sahibine geri gönderir. Bu ekran AÇIK KALSIN: oda sahibi kodu
    geç yapıştırsa da (davet süresi içinde) bağlantı beklenir.
 5. Oda sahibi cevap kodunu davet panelindeki kutuya yapıştırır → bağlanırsınız.
-Odada en fazla 8 kişi olabilir. Sunucu yok; bağlantı doğrudan kurulur.
+Odada en fazla 8 kişi olabilir. Kodla katılmada sunucu yok; bağlantı doğrudan kurulur.
+
+YENİ: Üyelik ve arkadaşlar (isteğe bağlı)
+-----------------------------------------
+Üye olmadan her şey eskisi gibi çalışır. Üye olunca arkadaşlarının çevrimiçi
+olduğunu görür, odalarına kod göndermeden katılırsın. Ses yine doğrudan akar.
+
+Üye olmak: Ayarlar → Hesap → "Üye ol", sana verilen üyelik davetini yapıştır.
+- Sunucunun adresi ve neleri gördüğü, hesap açılmadan önce ekranda yazar.
+- Sana bir KURTARMA KODU gösterilir. Yalnızca bir kez görünür; güvenli bir
+  yere kaydet ve kimseye gönderme. Hesabını geri getirmenin tek yolu budur.
+- Hesap "alp-voice-data" klasöründe durur. Bu klasörü kimseye gönderme.
+
+Arkadaş eklemek: kenar çubuğunda "Arkadaş ekle". Üye olmayan biri için üyelik
+daveti, zaten üye olan biri için arkadaş kodu oluştur.
+
+Katılmak: arkadaşın odadayken adına tıkla ve odasına katıl. Odana kimin nasıl
+katılacağını odadaki "Arkadaşlar" ayarından seçersin: doğrudan / bana sor / kapalı.
+
+Tek tıkla katılma için iki tarafta da bu sürüm olmalı.
 
 Denenecekler
 ------------
@@ -35,6 +54,11 @@ Denenecekler
 - YENİ: Ses algılama (Ayarlar → Konuşma → Ses algılama): konuşunca mikrofon
   açılır, susunca kapanır. Turuncu çizgiyi sürükleyerek eşiği ayarla; yeşil
   çubuk sesin. Kelime başı/sonu kesiliyor mu, oyun sesi mikrofonu açıyor mu?
+
+0.3.0'da değişenler
+-------------------
+- İsteğe bağlı üyelik, arkadaş listesi ve arkadaşın odasına tek tıkla katılma.
+  Yukarıdaki "Üyelik ve arkadaşlar" bölümüne bak.
 
 0.2.2'de değişenler
 -------------------
