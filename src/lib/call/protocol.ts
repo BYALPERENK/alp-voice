@@ -3,6 +3,7 @@
 // modülünde, mesajın geldiği bağlantıya göre denetlenir.
 
 import { sanitizeNick } from '../invite/codec'
+import { MAX_SCREEN_SDP_BYTES, carriesScreenSdp, parseScreen, type ScreenMessage } from '../screen/messages'
 
 /** Sinyal dışındaki mesajlar için üst sınır. */
 export const MAX_CONTROL_BYTES = 4096
@@ -36,8 +37,9 @@ export type ControlMessage =
   /**
    * herkes → herkes: mikrofon/hoparlör durumu ve gerçekte çalışan gürültü bastırma modu
    * (seçilen değil: yapay zekâ başlatılamazsa "webrtc"). `noise` 0.2.1'den önceki sürümlerde yok.
+   * `screen`: bildiği ekran paylaşımı protokolü (docs/EKRAN.md §3.3); yoksa ekran mesajı gönderilmez.
    */
-  | { type: 'state'; muted: boolean; deafened: boolean; noise?: NoiseState }
+  | { type: 'state'; muted: boolean; deafened: boolean; noise?: NoiseState; screen?: number }
   /** üye → host: doğrudan bağlı olduğu üyeler (host devri adaylığı için) */
   | { type: 'links'; ok: number[] }
   /** host → herkes: odadan çıkarma */
@@ -52,6 +54,8 @@ export type ControlMessage =
   | { type: 'host-accept'; epoch: number }
   /** (eski) host → herkes: yeni host, artırılmış epoch ve kimlik sayacı (`next`) */
   | { type: 'host-changed'; host: number; epoch: number; next: number }
+  /** ekran paylaşımı (docs/EKRAN.md §3.3) */
+  | ScreenMessage
 
 export function encodeControl(m: ControlMessage): string {
   return JSON.stringify(m)
@@ -92,7 +96,9 @@ export function parseControl(data: unknown): ControlMessage | null {
   }
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return null
   const o = x as Record<string, unknown>
-  if (o.type !== 'signal' && data.length > MAX_CONTROL_BYTES) return null
+  if (data.length > MAX_CONTROL_BYTES && o.type !== 'signal') {
+    if (!carriesScreenSdp(o) || data.length > MAX_SCREEN_SDP_BYTES) return null
+  }
 
   switch (o.type) {
     case 'hello':
@@ -118,7 +124,10 @@ export function parseControl(data: unknown): ControlMessage | null {
       if (typeof o.muted !== 'boolean' || typeof o.deafened !== 'boolean') return null
       // Tanınmayan gürültü modu (ör. ileriki bir sürümün yeni modu) mesajı geçersiz kılmaz; yok sayılır.
       const noise = NOISE_STATES.find((n) => n === o.noise)
-      return noise ? { type: 'state', muted: o.muted, deafened: o.deafened, noise } : { type: 'state', muted: o.muted, deafened: o.deafened }
+      const out: ControlMessage = { type: 'state', muted: o.muted, deafened: o.deafened }
+      if (noise) out.noise = noise
+      if (isId(o.screen)) out.screen = o.screen
+      return out
     }
     case 'links':
       if (!Array.isArray(o.ok) || o.ok.length > MAX_ROOM_SIZE || !o.ok.every(isId)) return null
@@ -136,7 +145,7 @@ export function parseControl(data: unknown): ControlMessage | null {
     case 'host-changed':
       return isId(o.host) && isEpoch(o.epoch) && isId(o.next) ? { type: 'host-changed', host: o.host, epoch: o.epoch, next: o.next } : null
     default:
-      return null
+      return parseScreen(o)
   }
 }
 
@@ -159,5 +168,27 @@ export class RateLimiter {
     if (this.tokens < 1) return false
     this.tokens -= 1
     return true
+  }
+}
+
+/**
+ * Bir bağlantının gelen mesajları: çözer ve sınırlar. Ekran mesajları oda mesajlarının hakkını
+ * tüketmez (internet testi raporları `members` ve `state`'i düşürmesin); SDP taşıyan ekran
+ * mesajlarının kendi, daha dar sınırı vardır. Sınıf, çözülen mesajın türüdür; çözme işinin
+ * kendisini geniş bir genel sınır korur (olağan trafiğin çok üstünde).
+ */
+export class Inbound {
+  private readonly raw = new RateLimiter(120, 240)
+  private readonly room = new RateLimiter()
+  /** İnternet testinde alıcı 50 ms'de bir rapor verir. */
+  private readonly screen = new RateLimiter(40, 80)
+  private readonly screenSdp = new RateLimiter(2, 8)
+
+  /** Geçersiz ya da sınırı aşan mesaj için `null`. */
+  receive(data: unknown): ControlMessage | null {
+    if (!this.raw.allow()) return null
+    const m = parseControl(data)
+    const limit = !m || !m.type.startsWith('screen') ? this.room : carriesScreenSdp(m) ? this.screenSdp : this.screen
+    return limit.allow() ? m : null
   }
 }

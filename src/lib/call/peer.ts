@@ -4,7 +4,7 @@
 import { collectCandidates, family, iceServers, waitForGatheringComplete, type GatherResult, type GatheredCandidate, type StunError } from '../rtc/ice'
 import { checkRemoteSdp, refreshCandidate, remoteCandidates, type RemoteCandidate } from '../rtc/sdp'
 import { readLinkStats, type LinkStats } from '../rtc/stats'
-import { RateLimiter, encodeControl, parseControl, type ControlMessage } from './protocol'
+import { Inbound, encodeControl, type ControlMessage } from './protocol'
 
 export type PeerEnd = 'bye' | 'closed' | 'failed'
 
@@ -96,11 +96,10 @@ export class Peer {
       this.channelWasOpen = true
       this.h.onChannelOpen()
     })
-    const limiter = new RateLimiter()
+    const inbound = new Inbound()
     ch.addEventListener('message', (ev) => {
       if (this.ended) return
-      if (!limiter.allow()) return // hız sınırı aşıldı: fazlası düşürülür
-      const m = parseControl(ev.data)
+      const m = inbound.receive(ev.data) // geçersizler ve hız sınırını aşanlar düşer
       if (!m) return
       if (m.type === 'bye') this.finish('bye')
       else this.h.onMessage(m)
@@ -332,13 +331,15 @@ export class Peer {
     this.remote = remoteCandidates(remoteAnswer)
   }
 
-  send(m: ControlMessage): void {
-    if (this.channel.readyState === 'open') {
-      try {
-        this.channel.send(encodeControl(m))
-      } catch {
-        /* kanal kapanıyor */
-      }
+  /** `false`: gönderilemedi (kanal açık değil ya da kapanıyor). Oda mesajları buna bakmaz (kopan
+   *  bağlantı zaten ayrıca işlenir); ekran paylaşımı bakar. */
+  send(m: ControlMessage): boolean {
+    if (this.channel.readyState !== 'open') return false
+    try {
+      this.channel.send(encodeControl(m))
+      return true
+    } catch {
+      return false // kanal kapanıyor
     }
   }
 
