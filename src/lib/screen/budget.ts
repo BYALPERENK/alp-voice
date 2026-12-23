@@ -54,8 +54,8 @@ export interface EncoderChoice {
 }
 
 /**
- * Denenecek kodlayıcılar, sırayla: ekran kartıyla High, ekran kartıyla Main, işlemciyle High (en çok
- * 1080p 30). Baseline listede yoktur: WebRTC onunla uyarı vermeden işlemciye düşer. 1440p ve 4K'da
+ * Denenecek kodlayıcılar, sırayla: ekran kartıyla High, ekran kartıyla Main, işlemciyle Main (en çok
+ * 1080p 30; ekran kartı olmayan tarayıcı bağlantıda High'ı hiç sunmuyor, görüntü anlaşılanla aynı olsun). Baseline listede yoktur: WebRTC onunla uyarı vermeden işlemciye düşer. 1440p ve 4K'da
  * 60 fps "desteklenmiyor" diye reddedildiği için 30 bildirilir, 60 kare verilir.
  */
 export function encoderChoices(q: Quality): EncoderChoice[] {
@@ -64,7 +64,7 @@ export function encoderChoices(q: Quality): EncoderChoice[] {
     { codec: 'avc1.640034', hardware: true, declaredFps },
     { codec: 'avc1.4d0034', hardware: true, declaredFps },
   ]
-  if (q.height <= 1080 && q.fps <= 30) out.push({ codec: 'avc1.640034', hardware: false, declaredFps })
+  if (q.height <= 1080 && q.fps <= 30) out.push({ codec: 'avc1.4d0034', hardware: false, declaredFps })
   return out
 }
 

@@ -104,6 +104,11 @@ export class HealthBoard {
     e.state = 'unknown'
   }
 
+  /** Son raporu kötü mü (hat yüzünden). */
+  struggling(id: number): boolean {
+    return this.entries.get(id)?.state === 'line'
+  }
+
   sample(id: number, now: number, s: LinkSample): void {
     const e = this.entries.get(id)
     if (!e) return

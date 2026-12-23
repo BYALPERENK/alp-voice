@@ -23,13 +23,15 @@ import type { Friend, JoinMode, JoinNotice } from '../account/types'
 import { devices, micErrorText } from '../audio/devices.svelte'
 import { AI_MODEL, MODEL_NAMES, MicChain, resetNoiseFailures } from '../audio/mic'
 import { resetVadLevel, setVadLevel } from '../audio/vad.svelte'
-import { LevelMeter, RemotePlayer } from '../audio/player'
+import { LevelMeter, RemotePlayer, playViewerTone } from '../audio/player'
 import { ptt, startPtt, stopPtt } from '../audio/ptt.svelte'
 import { INVITE_TTL_MS, InviteError, decodeInvite, encodeInvite, newInviteId, type InvitePayload } from '../invite/codec'
 import { errText, log } from '../log.svelte'
 import { summarizeCandidates, type NatVerdict } from '../rtc/ice'
 import { SdpError, checkRemoteSdp, redactConn } from '../rtc/sdp'
 import { saveSettingsSoon, settings, type NoiseMode } from '../settings.svelte'
+import { SCREEN_PROTO, type ScreenMessage } from '../screen/messages'
+import { screenRoom } from '../screen/screen.svelte'
 import { system } from '../system.svelte'
 import { Admissions, type Admission, type Base, type Snap } from './admissions'
 import { Peer, type LocalDescription, type PeerEnd } from './peer'
@@ -72,6 +74,8 @@ export interface Member {
   deafened: boolean
   /** Kişinin gerçekte çalışan gürültü bastırma modu; eski sürümler bildirmez (null) */
   noise: NoiseMode | null
+  /** Bildiği ekran paylaşımı protokolü (0: bilmiyor, eski sürüm) */
+  screen: number
   volume: number
 }
 
@@ -458,6 +462,7 @@ function createLink(ref: { id: number }): Link {
     onChannelOpen: () => {
       if (!alive()) return
       l.channelOpen = true
+      if (ref.id) screenRoom.link(ref.id, 'up')
       l.peer.send(stateMsg())
       if (l === joinLink) l.peer.send({ type: 'hello', nick: settings.nick })
     },
@@ -500,8 +505,10 @@ function onLinkState(id: number, l: Link, state: RTCPeerConnectionState) {
       m.everConnected = true
     }
     scheduleLinksReport()
+    if (id) screenRoom.link(id, 'up')
     return
   }
+  if (id && state === 'disconnected') screenRoom.link(id, 'down')
   if (state === 'disconnected' && l.connected) {
     if (m) m.link = 'reconnecting'
     scheduleLinksReport()
@@ -595,6 +602,7 @@ function closeLink(id: number) {
   l.player = null
   links.delete(id)
   l.peer.close()
+  screenRoom.link(id, 'gone')
 }
 
 function removeMember(id: number) {
@@ -628,6 +636,7 @@ function addMember(info: MemberInfo): Member {
     muted: false,
     deafened: false,
     noise: null,
+    screen: 0,
     volume: 1,
   }
   room.members.push(m)
@@ -635,6 +644,8 @@ function addMember(info: MemberInfo): Member {
 }
 
 // ---------- mesaj işleme (yetki burada) ----------
+
+const isScreen = (m: ControlMessage): m is ScreenMessage => m.type.startsWith('screen')
 
 function onMessage(ref: { id: number }, l: Link, m: ControlMessage) {
   const from = ref.id
@@ -646,6 +657,7 @@ function onMessage(ref: { id: number }, l: Link, m: ControlMessage) {
       mem.muted = m.muted
       mem.deafened = m.deafened
       mem.noise = m.noise ?? null
+      mem.screen = m.screen ?? 0
     }
     return
   }
@@ -660,6 +672,12 @@ function onMessage(ref: { id: number }, l: Link, m: ControlMessage) {
   // Host: bekleyen davet bağlantısından ilk mesaj.
   if (!from) {
     if (room.isHost && m.type === 'hello') admitInvite(l, m.nick)
+    return
+  }
+
+  // Ekran paylaşımı: yetkiyi kendi oturumu denetler; burada yalnızca güncel üye aranır.
+  if (isScreen(m)) {
+    if (member(from)) screenRoom.message(from, m)
     return
   }
 
@@ -989,6 +1007,7 @@ export function kick(id: number): void {
   const i = room.members.findIndex((x) => x.id === id)
   if (i >= 0) room.members.splice(i, 1)
   setReports(id, null)
+  screenRoom.link(id, 'gone') // görüntüsü bağlantının kapanmasını beklemeden kesilir
   setTimeout(() => {
     if (l && links.get(id) === l) closeLink(id)
   }, 400)
@@ -1246,6 +1265,7 @@ export async function transferAndLeave(id: number): Promise<boolean> {
     return true
   }
   const nick = nickOf(id)
+  screenRoom.end()
   const msg: ControlMessage = { type: 'host-changed', host: id, epoch: epoch + 1, next: nextId }
   for (const l of links.values()) l.peer.send(msg)
   await sayByeAll()
@@ -1266,6 +1286,7 @@ function onHostChanged(newHost: number, epoch: number, next: number) {
   room.hostReconnectUntil = 0
   log(`Yeni oda sahibi: ${newHost === room.selfId ? 'sen' : nickOf(newHost)}`)
   announce(newHost === room.selfId ? 'Oda sahipliği sana geçti.' : `Yeni oda sahibi: ${nickOf(newHost)}.`)
+  screenRoom.hostChanged()
 
   if (newHost !== room.selfId) {
     // Yeni host'a doğrudan bağlı değilsek odada kalamayız (eşleştirme ve liste ondan gelir).
@@ -1304,6 +1325,7 @@ export async function closeRoom(): Promise<void> {
   room.leaving = true
   applyGate()
   cancelAllInvites()
+  screenRoom.end()
   const msg: ControlMessage = { type: 'room-closed', epoch: room.epoch }
   for (const l of links.values()) l.peer.send(msg)
   await new Promise((r) => setTimeout(r, 200))
@@ -1342,6 +1364,7 @@ export async function leave(closeAfter = false): Promise<boolean> {
 
 /** Bağlantıları oturumdan ayırır: teardown onları kapatmaz, bye/room-closed gidebilir. Ses hemen kesilir. */
 function detachAll(): Peer[] {
+  screenRoom.end()
   const all = [...links.values(), ...(joinLink ? [joinLink] : [])]
   for (const l of all) {
     clearTimeout(l.timer)
@@ -1400,6 +1423,17 @@ async function endForSleep(msg: string): Promise<void> {
   log(`Oda bitti: ${msg}`)
   await Promise.all(peers.map((p) => (p.isEnded ? undefined : closing ? new Promise((r) => setTimeout(r, 200)) : p.bye().catch(() => undefined))))
   peers.forEach((p) => p.close())
+}
+
+let toneAt = -Infinity
+/** Sağırlaştırılmışken ve çıkış aygıtı sorunluyken hiçbir ses çalınmaz; art arda gelenler birleşir. */
+function viewerTone() {
+  const t = performance.now()
+  const sink = settings.output.id
+  const ok = () => !room.deafened && !room.outputFailed && !devices.outputMissing && settings.output.id === sink
+  if (!ok() || t - toneAt < 2_000) return
+  toneAt = t
+  playViewerTone(sink, ok).catch((e) => log(`Bildirim sesi çalınamadı: ${errText(e)}`, 'warn'))
 }
 
 const infoTimers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -1474,6 +1508,7 @@ function enterRoom() {
   applyGate()
   // Katılırken (cevap kodu beklenirken) ayar değişmiş olabilir.
   reconcileMic()
+  screenRoom.start()
 
   clearInterval(statsTimer)
   statsTimer = setInterval(() => {
@@ -1504,6 +1539,7 @@ function enterRoom() {
 
 function teardown() {
   gen++
+  screenRoom.end()
   admissions.clear()
   clearInterval(statsTimer)
   clearInterval(levelTimer)
@@ -1579,7 +1615,7 @@ export function toggleDeafen(): void {
 
 /** Diğerlerine bildirilen kendi durumumuz: susturma, sağırlaştırma, gerçekte çalışan gürültü bastırma. */
 function stateMsg(): ControlMessage {
-  const msg: ControlMessage = { type: 'state', muted: room.muted, deafened: room.deafened }
+  const msg: ControlMessage = { type: 'state', muted: room.muted, deafened: room.deafened, screen: SCREEN_PROTO }
   if (room.noiseActive) msg.noise = room.noiseActive
   return msg
 }
@@ -1663,7 +1699,7 @@ export function devDemoRoom(): void {
   room.isHost = true
   room.epoch = 1
   const mk = (id: number, nick: string, extra: Partial<Member>): Member => ({
-    id, nick, link: 'connected', everConnected: true, rttMs: 30, lossPct: 0, path: 'doğrudan', speaking: false, muted: false, deafened: false, noise: 'ai', volume: 1, ...extra,
+    id, nick, link: 'connected', everConnected: true, rttMs: 30, lossPct: 0, path: 'doğrudan', speaking: false, muted: false, deafened: false, noise: 'ai', screen: 0, volume: 1, ...extra,
   })
   room.members.push(
     mk(2, 'Mert', { speaking: true, rttMs: 24 }),
@@ -2128,6 +2164,26 @@ async function answerFriendOffer(key: number, sdp: string) {
 /** Reaktif bağları kurar (App açılışında bir kez). Dönen işlev bağları ve açık odayı kapatır. */
 export function initRoom(): () => void {
   setJoinHandler(onJoinNotice)
+  screenRoom.bind(
+    {
+      selfId: () => room.selfId,
+      hostId: () => room.hostId,
+      epoch: () => room.epoch,
+      members: () => room.members.map((m) => m.id),
+      linkUp: (id) => {
+        const l = links.get(id)
+        return !!l && l.channelOpen && l.peer.isConnected
+      },
+      supports: (id) => (member(id)?.screen ?? 0) >= SCREEN_PROTO,
+      send: (id, m) => links.get(id)?.peer.send(m) ?? false,
+    },
+    (n) => {
+      if (n.kind === 'viewer-joined') {
+        announce(`${nickOf(n.id)} ekranını izliyor.`)
+        viewerTone()
+      } else announce(`${nickOf(n.id)} artık ekranını izlemiyor: ${n.why === 'decode' ? 'bilgisayarı yetişmiyor' : n.why === 'slow' ? 'bağlantısı yetişmiyor' : 'internetin bir kişiye daha yetmiyor'}.`)
+    },
+  )
   const stop = $effect.root(() => {
     // Oda durumu (sahiplik, kişi sayısı, kodla bekleyen davetler, kip) değişince Rust'a bildirilir.
     $effect(() => {
@@ -2137,6 +2193,15 @@ export function initRoom(): () => void {
     $effect(() => {
       void [room.muted, room.deafened, room.phase, room.micIssue, room.leaving, settings.mode, ptt.open, ptt.running, system.locked, room.noiseActive]
       applyGate()
+    })
+    // Üye listesi ya da bir üyenin bildirdiği sürüm değişti.
+    $effect(() => {
+      void [room.phase, room.hostId, room.members.map((m) => [m.id, m.screen])]
+      untrack(screenRoom.members)
+    })
+    // Ekran kilitlenince paylaşım biter; kilit açılınca kendiliğinden başlamaz.
+    $effect(() => {
+      if (system.locked) untrack(screenRoom.suspend)
     })
     // Ses algılamaya geçiş/çıkış zincire kapı ekler ya da çıkarır: görüşmedeyse zincir yenilenir.
     $effect(() => {

@@ -46,6 +46,9 @@ export interface Outgoing {
   /** Görüntü ve bilgisayar sesi birlikte açılır, birlikte kesilir. Açılınca tam kareyle başlar. */
   setSending(on: boolean): void
   sample(): LinkSample | null
+  /** Hat kesilip döndü ama WebRTC'nin hız tahmini dipte kaldı: bağlantıyı yenilemek düzeltir (§5.4).
+   *  `rtt`: bu izleyenle ses bağlantısının gidiş-dönüşü (ms). */
+  wantsRenew(rtt: number | null): boolean
   close(): void
 }
 

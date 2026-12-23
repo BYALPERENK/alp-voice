@@ -8,6 +8,7 @@
   import { errText, log, logText, logs } from '../../lib/log.svelte'
   import type { AppInfo } from '../../lib/platform'
   import { saveSettingsSoon, settings } from '../../lib/settings.svelte'
+  import { qualityText } from '../../lib/screen/text'
   import { system } from '../../lib/system.svelte'
   import Icon from '../Icon.svelte'
   import { account, saveNick } from '../../lib/account/account.svelte'
@@ -18,6 +19,8 @@
   import { ui, type SettingsTab } from '../ui.svelte'
 
   let { info = null }: { info?: AppInfo | null } = $props()
+
+  const hw = $derived(settings.screen.hardware?.usable.length ? settings.screen.hardware : null)
 
   const TABS: { id: SettingsTab; label: string }[] = [
     { id: 'audio', label: 'Ses' },
@@ -311,6 +314,15 @@
           </dl>
         {:else}
           <p class="muted small">Uygulama bilgisi alınamadı.</p>
+        {/if}
+      </section>
+      <section class="group">
+        <h2>Ekran paylaşımı ölçümü</h2>
+        {#if hw}
+          <p class="muted small">{hw.software ? 'Ekran kartı kullanılamıyor, işlemci kullanılacak.' : 'Ekran kartı kullanılacak.'} En yüksek ayar: {qualityText(hw.usable.at(-1)!)}. Ekran kartını ya da sürücüsünü değiştirdiysen yeniden ölç.</p>
+          <div class="row"><button class="btn" onclick={() => { settings.screen.hardware = null; saveSettingsSoon() }}>Yeniden ölç</button></div>
+        {:else}
+          <p class="muted small">Bilgisayarın, ekranını bir sonraki paylaşmanda ölçülecek.</p>
         {/if}
       </section>
       <section class="group grow">

@@ -1,6 +1,6 @@
 # Ekran Paylaşımı — Tasarım
 
-> Durum: **plan, 10. sürüm** (2026-12-23). E0 denemeleri yapıldı (§2.4), E1'in kodu yazıldı (`src/lib/screen/`, odaya bağlı değil; özellik kapalı). Ana mimari: [MIMARI.md](MIMARI.md).
+> Durum: **11. sürüm** (2026-12-23). E0 denemeleri yapıldı (§2.4), E1, E2 ve E3'ün kodu yazıldı (`src/lib/screen/`, `src/ui/`). Ekran kartıyla ve dar hatla E2 ölçümleri henüz yapılmadı (§12). Ana mimari: [MIMARI.md](MIMARI.md).
 
 ## 0. Kararlar
 
@@ -136,6 +136,7 @@ Görüntü oda sahibinden geçmez; sahibi yalnızca **kimin paylaştığını** 
 | `screen` | sahip → herkes | `epoch`, `rev` (artan), `owner`, `sid`, `phase` (`reserved`/`live`) ya da boş; `screen-renew` cevabında ayrıca `renewed`: `n` ve üye kimlikleri. Her zaman **tam durumdur** |
 | `screen-info` | paylaşan → doğrudan bağlı üyeler | `sid`, biçim, çözünürlük, fps, `cap` (sınır), `used` (dolu yer), ses var/yok. Doluluğun tek kaynağı paylaşandır |
 | `screen-probe` | iki yön | `sid`, `att`, `step` (`sdp`, `report`, `end`); raporda basamak numarası, o basamakta alınan bayt ve gecikme artışı |
+| `screen-ping`, `screen-pong` | paylaşan → üye, cevabı | `n`: ses bağlantısının gidiş-dönüşü, paylaşırken saniyede dört kez (§5.5) |
 | `screen-watch` | izleyen → paylaşan | `sid`, `att` |
 | `screen-sdp` | iki yön | `sid`, `att`, `kind`, `sdp` |
 | `screen-flow` | paylaşan → izleyen | `sid`, `att`, `queued` (sırada; bağlantı süreleri işlemez) / `sending` / `paused` |
@@ -179,7 +180,7 @@ ekran → tek kodlayıcı (VideoEncoder) ─┬→ taşıyıcı 1 → izleyen 1
                                       └→ taşıyıcı 3 → izleyen 3
 ```
 
-1. Bir Web Worker içinde **tek** `VideoEncoder` görüntüyü kodlar. Kodlayıcı hiçbir izleyenin bağlantısına bağlı değildir: bir izleyenin yavaşlaması ya da çıkması kaliteyi değiştirmez.
+1. Bir Web Worker içinde **tek** `VideoEncoder` görüntüyü kodlar; kimse izlemiyorken kodlamaz. Kodlayıcı hiçbir izleyenin bağlantısına bağlı değildir: bir izleyenin yavaşlaması ya da çıkması kaliteyi değiştirmez.
 2. Her `ScreenPeer` **96×54**'lük boş bir "taşıyıcı" görüntü gönderir. Taşıyıcıyı işçi üretir (`MediaStreamTrackGenerator`): gerçek kare başına bir taşıyıcı kare. Boyut 128×72'yi geçmez; daha büyüğü ekran kartının kodlayıcısına gidebiliyor ve bir denemede 8 kareden sonra durdu. `RTCRtpScriptTransform` içinde taşıyıcının kodlanmış karesinin verisi gerçek kareyle değiştirilir. Paketleme, kayıp paketin yeniden gönderilmesi, gönderim hızı ve şifreleme WebRTC'de kalır.
 3. İzleyen tarafında özel bir şey yoktur; sıradan bir WebRTC görüntüsü alır.
 
@@ -199,10 +200,10 @@ ekran → tek kodlayıcı (VideoEncoder) ─┬→ taşıyıcı 1 → izleyen 1
 ### 4.3 Biçim ve profil: sessizce işlemciye düşmesin
 
 - **H.264'te profil seçimi zorunludur.** Denemede "Constrained Baseline" (`42e0…`) profiliyle WebRTC, hiçbir uyarı vermeden **işlemciye** (OpenH264) düştü. "High" (`64…`) ve "Main" (`4d…`) profilleri ekran kartını kullandı.
-- Sıra: **ekran kartıyla High → ekran kartıyla Main → işlemciyle High**. Baseline hiç kullanılmaz. Bağlantının SDP'sinde de aynı profil seçilir; varsayılana bırakılmaz.
+- Sıra: **ekran kartıyla High → ekran kartıyla Main → işlemciyle Main**. Baseline hiç kullanılmaz. Bağlantının SDP'sinde High ve Main **birlikte** sunulur: ekran kartı H.264 kodlayamayan ya da çözemeyen bilgisayarda tarayıcı High'ı hiç listelemiyor (ölçüldü); yalnızca High sunulsaydı bağlantı kurulamazdı. SDP'de anlaşılan yalnızca taşıyıcınınkidir, gerçek görüntünün profilini bizim kodlayıcımız belirler.
 - Kodlayıcı `hardwareAcceleration: 'prefer-hardware'` ile açılır; desteklenmiyorsa bir sonraki seçeneğe geçilir. Bu bir tercihtir; tarayıcı ekran kartının kullanıldığını kesin söylemez. Günlüğe ölçülen hız yazılır, "ekran kartı kullanılıyor" diye kesin yazılmaz.
 - **1440p ve 4K'da 60 fps:** kodlayıcı bu ayarı "desteklenmiyor" diye reddetti, ama kare hızı 30 diye bildirilip 60 kare verilince ekran kartıyla çalıştı. Denemede bit hızı istenenin en çok %5 üstünde kaldı (1440p 60: istenen 10, gerçek 10,4; 4K 60: istenen 24, gerçek 24,8 Mbps). Bu yol kullanılır.
-- **Yedek:** aynı H.264 High, işlemciyle (`prefer-software`), en çok 1080p 30 fps; yetişmezse 720p 30; o da olmazsa paylaşım kapalı görünür. `isConfigSupported` yetmez, donanım testinde kısa bir gerçek kodlamayla doğrulanır. Yedek **sessizce** devreye girmez: paylaşım penceresinde "Ekran kartın kullanılamıyor, işlemci kullanılacak; oyunda yavaşlama olabilir" yazar.
+- **Yedek:** aynı H.264 (Main), işlemciyle (`prefer-software`), en çok 1080p 30 fps; yetişmezse 720p 30; o da olmazsa paylaşım kapalı görünür. `isConfigSupported` yetmez: donanım testinde kısa bir gerçek kodlamayla, her paylaşımın başında da kaynağın ilk karesiyle doğrulanır; çalışmayan seçenek atlanır. Yedek **sessizce** devreye girmez: paylaşım penceresinde "Ekran kartın kullanılamıyor, işlemci kullanılacak; oyunda yavaşlama olabilir" yazar.
 - **Biçim ve profil paylaşım boyunca sabittir**, `screen-info` ile duyurulur. Çözemeyen izleyen nedenini görür; onun için biçim değişmez. SDP'deki profil ve düzey, gerçek görüntünün düzeyini (4K 60 için 5.2) karşılamalıdır; taşıyıcı 96×54 olduğu için tarayıcı bunu kendiliğinden sağlamaz.
 - 15 fps yazı içindir, 30 ve 60 fps hareket için. Ayrı bir "içerik türü" sorulmaz.
 - AV1 ve H.265 daha az internet ister ama iki tarafta da uygun donanım gerekir; sonraya bırakıldı.
@@ -254,10 +255,10 @@ Amaç genel bir hız ölçümü değil, **bu odaya güvenle ne kadar gönderileb
 
 - Dış siteye bağlanılmaz. Deneme verisi, ekran protokolünü bilen oda üyelerine gönderilir, toplam hız aralarında bölünür. Odada böyle kimse yoksa test ve paylaşım açılmaz.
 - Veri, yalnızca bu test için açılan **ayrı, geçici bir bağlantıdan** gider (tek veri kanalı, sırasız, yeniden göndermesiz). Ses bağlantısı ve oda mesajları test verisiyle aynı kuyruğa girmez; iptalde bağlantı kapatılır, kalan veri gitmez. Bağlantı kurulma süresi teste sayılmaz. Bu, görüntü bağlantısının kurulup kurulamayacağını da önceden gösterir.
-- Hız 1,5 Mbps'ten başlar, 0,5 sn'lik basamaklarla artar: 8 Mbps'ye kadar 1,35, sonra 1,5 katı (~5 sn). Mesajlar 1100 bayttır, alıcılar 50 ms'de bir rapor verir. Her veri parçası basamak ve sıra numarası taşır; alıcılar **basamak başına** aldıklarını bildirir. Değerlendirme, ölçülen gidiş-dönüş süresi kadar bekler. Gönderim tamponu küçük tutulur.
+- Hız 1,5 Mbps'ten başlar, 0,5 sn'lik basamaklarla artar: 8 Mbps'ye kadar 1,35, sonra 1,5 katı (~5 sn). Mesajlar 1100 bayttır, alıcılar 50 ms'de bir, kontrol kanalından rapor verir. Her veri parçası basamak ve sıra numarası taşır; alıcılar **basamak başına** aldıklarını bildirir. Değerlendirme, ölçülen gidiş-dönüş süresi kadar bekler. Gönderim tamponu küçük tutulur.
 - **Temiz basamak**, dördü birden: hedeflenen hızın en az %90'ı **gerçekten gönderildi**; bunun en az %90'ı alındı; gecikme artmadı; alıcı raporu zamanında geldi. Sonuç, doğrulanan gerçek hızı aşamaz. Alıcının bildirdiği bayt gönderilenle sınırlanır.
 - **Durma:** ilk temiz olmayan basamakta. Gecikme artışı = en iyi değerin 25 ms üstünde iki rapor üst üste (40 ms'de dar hatta ses fazla bozuldu). **Yalnızca bir alıcı** kötüyse ve diğerleri sağlıklıysa o alıcı testten çıkarılır, payı ötekilere geçer ve **aynı toplam hız yeniden ölçülür**. Test sırasında hedeflerden biri odadan çıkarsa test bütünüyle iptal edilir. Alıcı çıkarma bir testte en çok bir kez yapılır; o kişi ancak ötekilerle belirgin daha yüksek bir hıza çıkılırsa "hattı yavaş" sayılır (yoksa dolan ortak hat ona yıkılıyordu). Sonuç, **temiz geçilen son basamaktır**.
-- Odadaki herkese en yüksek ayarla yetecek hıza varılınca erken biter. **Ölçüm tavanı 28 Mbps'tir:** veri kanalı, hat ne kadar hızlı olursa olsun bu bilgisayarda 30–40 Mbps'de doydu. 28'e temiz ulaşan hat "hızlı" sayılır, üstü §5.5'teki gibi denenir. Testi görüntü yolundan yapmak denendi, daha erken (~14 Mbps) takıldı.
+- **Ölçüm tavanı 28 Mbps'tir:** veri kanalı, hat ne kadar hızlı olursa olsun bu bilgisayarda 30–40 Mbps'de doydu. 28'e temiz ulaşan hat "hızlı" sayılır, üstü §5.5'teki gibi denenir. Testi görüntü yolundan yapmak denendi, daha erken (~14 Mbps) takıldı.
 - Alıcı yalnızca `reserved` hakkı olan kişiden, paylaşım başına bir test ve sınırlı bayt kabul eder.
 - **Sonuç o ana aittir, saklanmaz.** Paylaşım sürerken yinelenmez.
 - **Üç sonuç:** yeterli → ayarlar açılır. Yetersiz → "Yükleme hızın görüntü paylaşmaya yetmiyor", paylaşım açılmaz. Ölçülemedi → "Ölçülemedi, yeniden dene", paylaşım açılmaz. Ölçülmemiş hatta görüntü gönderilmez.
@@ -273,9 +274,9 @@ Amaç genel bir hız ölçümü değil, **bu odaya güvenle ne kadar gönderileb
 
 İki ayrı düzen vardır: sesi hemen koruyan **hızlı koruma** ve kullanıcıya görünen **karar**.
 
-**Hızlı koruma (ilk saniyeden itibaren, kimseye bir şey demeden):** bir izleyene teslim edilen ama gönderilemeyen veri 0,2 sn'lik görüntüyü aşarsa (yeni gönderilmiş büyük bir tam kare varsa onun boyu kadar pay eklenir) ona yeni kare verilmez; birikme eriyince tam kareyle sürer. Birden çok bağlantıda aynı anda olursa hepsi için uygulanır. Ses göndericilerine dokunulmaz. Hedef: hat daralınca sohbet sesi en geç **3 sn** içinde düzelir.
+**Hızlı koruma (ilk saniyeden itibaren, kimseye bir şey demeden):** bir izleyene teslim edilen ama gönderilemeyen veri 0,2 sn'lik görüntüyü aşarsa (yeni gönderilmiş büyük bir kare varsa onun boyu kadar pay eklenir; pay en çok 3 sn sürer, kuyruk eriyince biter) ona yeni kare verilmez; birikme eriyince tam kareyle sürer. Birden çok bağlantıda aynı anda olursa hepsi için uygulanır. Ses göndericilerine dokunulmaz. Hedef: hat daralınca sohbet sesi en geç **3 sn** içinde düzelir.
 
-**Kesintiden sonra yenileme:** hat bir iki saniye kesilip dönünce WebRTC'nin hız tahmini dibe iniyor ve 10 sn'den uzun orada kalıyor. Bu yüzden görüntü bağlantısı (yalnızca o) bir kez yeniden kurulur. Koşullar hepsi birden: en az 1 sn gerçek kesinti oldu; hat en az 2 sn'dir temiz (ses bağlantısının gecikmesi olağan, kayıp %1'in altında); görüntünün hız tahmini 3 sn'dir kesinti öncesinin yarısının altında; izleyenin karesi yarıdan az ya da kuyruk büyüyor. Kesinti başına bir kez, bağlantı başına en az 60 sn arayla. Birden çok bağlantı etkilendiyse sırayla yenilenir. Başarılı yenileme kötü süreyi sıfırlar.
+**Kesintiden sonra yenileme:** hat bir iki saniye kesilip dönünce WebRTC'nin hız tahmini dibe iniyor ve 10 sn'den uzun orada kalıyor. Bu yüzden görüntü bağlantısı (yalnızca o) bir kez yeniden kurulur. Koşullar hepsi birden: en az 1 sn gerçek kesinti oldu; hat en az 2 sn'dir temiz (ses bağlantısının gidiş-dönüşü kesinti öncesinin en çok 15 ms üstünde); görüntünün hız tahmini 3 sn'dir kesinti öncesinin yarısının altında; izleyenin son raporu kötü. Kesinti başına bir kez, bağlantı başına en az 60 sn arayla. Birden çok bağlantı etkilendiyse sırayla yenilenir. Başarılı yenileme kötü süreyi sıfırlar.
 
 **Karar:** saniyelik `screen-health` ile kendi gönderim ölçümümüz birlikte değerlendirilir. Hızlı koruma yüzünden kare verilmeyen süre **kötü süre sayılır**; yoksa kişi sonsuza kadar duraklamış kalırdı.
 
@@ -315,7 +316,7 @@ Hız yarıya inmişken sorun yalnızca azınlıkta sürerse, yalnızca onların 
 ### 5.5 Paylaşım sırasında
 
 1. Toplam, §5.1'deki kullanılabilir hızı aşamaz. Sınır doluysa "İzle" düğmesi "Dolu (N/N)" der (`screen-info`).
-2. **Hızlı hatta sınırın üstü denenir.** Test tavana temiz ulaştıysa pencere "En az N kişi, bağlantın yeterse daha fazlası" der. N'den sonraki her izleyen denemedir: eklendikten sonra 6 sn başka kimse eklenmez. Bu sürede ses bağlantılarının gidiş-dönüş süresi 1 sn boyunca 25 ms'den çok artarsa (yeni izleyenin ilk tam karesinin geçtiği ilk 1 sn sayılmaz) **son eklenen** çıkarılır ("Paylaşanın interneti bir kişiye daha yetmiyor") ve sınır o paylaşım için orada sabitlenir. Hızlı korumanın devreye girmesi tek başına ölçüt değildir: denemede ses temizken de girdi. Hız yarıya inmişken N'nin üstünde yeni yer açılmaz. Deneme yalnızca ekran hareketliyken, yer tutan **herkese** görüntü giderken ve karşılaştırılabilir ölçüm varken ilerler; yoksa ne geçer ne kalır. N sıfırsa (4K 60) "1 kişi denenebilir" yazar.
+2. **Hızlı hatta sınırın üstü denenir.** Test tavana temiz ulaştıysa pencere "En az N kişi, bağlantın yeterse daha fazlası" der. N'den sonraki her izleyen denemedir: eklendikten sonra 6 sn başka kimse eklenmez. Gidiş-dönüş, ses bağlantısından saniyede dört kez kendimiz ölçülür (`screen-ping`): tarayıcının kendi değeri ~2,7 sn'de bir yenileniyor, geç kalırdı. Bu sürede ses bağlantılarının gidiş-dönüş süresi 1 sn boyunca 25 ms'den çok artarsa (yeni izleyenin ilk tam karesinin geçtiği ilk 1 sn sayılmaz) **son eklenen** çıkarılır ("Paylaşanın interneti bir kişiye daha yetmiyor") ve sınır o paylaşım için orada sabitlenir. Hızlı korumanın devreye girmesi tek başına ölçüt değildir: denemede ses temizken de girdi. Hız yarıya inmişken N'nin üstünde yeni yer açılmaz. Deneme yalnızca ekran hareketliyken, yer tutan **herkese** görüntü giderken ve karşılaştırılabilir ölçüm varken ilerler; yoksa ne geçer ne kalır. N sıfırsa (4K 60) "1 kişi denenebilir" yazar.
 3. İzleyenler sırayla bağlanır; sıradaki, öncekinin ilk karesi çözülünce ya da 10 sn dolunca başlar. Cevap vermeyen biri sırayı kilitleyemez; sırada bekleme süresi bağlantı sürelerinden sayılmaz. Yeniden deneme ikinci bir yer kaplamaz; yeniden bağlanacak izleyenin yeri 5 sn tutulur.
 4. Çözünürlük, kare hızı ve biçim değişmez; hız yalnızca §5.4'teki gibi bir kez yarıya iner. İnternet testi yinelenmez. Değiştirmek isteyen paylaşımı yeniden başlatır.
 
@@ -346,7 +347,7 @@ Hız yarıya inmişken sorun yalnızca azınlıkta sürerse, yalnızca onların 
 - Seçimden önce yazar: "Odadakiler ve sonradan katılanlar izleyebilir." Ses için ayrıca: "Bilgisayarındaki öbür sesler de gider: müzik, bildirimler, başka görüşmeler."
 - Şerit, sesin de gidip gitmediğini gösterir.
 - Uygulamanın her görünümünde kapatılamayan "Ekranın paylaşılıyor · N kişi izliyor · Durdur" şeridi durur, izleyenlerin adı görünür. Biri izlemeye başlayınca kısa bir ses çalar: uygulama küçültülmüşken şerit görünmez. Windows'un kendi göstergesi E0'da denenir.
-- **Kodlar gizlenir:** davet ve arkadaş kodları kalite penceresi açılırken, yani ilk kareden **önce** maskelenir; kopyalama çalışır. Kurtarma kodu paylaşım boyunca gösterilmez. Maske, bekleyen seçici ve yakalama **tamamen** kapanmadan kalkmaz; eski seçici sonuçlanmadan ikincisi açılmaz. Başka uygulamalardaki bilgiler ve Windows bildirimleri korunmaz.
+- **Kodlar gizlenir:** davet ve arkadaş kodları kalite penceresi açılırken, yani ilk kareden **önce** maskelenir; kopyalama çalışır. Kurtarma kodu paylaşım boyunca gösterilmez. Kural tek yerdedir: `view.exposed` iken bütün `.textarea` kutuları noktalı görünür; yeni bir kod kutusu da bu sınıfı kullanmalıdır. Maske, bekleyen seçici ve yakalama **tamamen** kapanmadan kalkmaz; eski seçici sonuçlanmadan ikincisi açılmaz. Başka uygulamalardaki bilgiler ve Windows bildirimleri korunmaz.
 - Uygulama görüntüyü kaydetmez; izleyenin kaydetmesini engelleyemez. Günlüğe pencere adı, SDP ve IP yazılmaz.
 - Gelen mesajlar güvenilmez girdidir: kişi başına en çok bir görüntü bağlantısı; `screen-health` saniyede en çok 2 kez, tek başına ortak hızı düşüremez ve paylaşımı bitiremez (§5.4); izleyen yeri ilk `await`'ten önce ayrılır; `screen-watch` 2 saniyede en çok bir kez işlenir (arada gelenin sonuncusu süre dolunca); yalnızca güncel üyeden; SDP yalnızca beklenen denemeye uygulanır.
 - Görüntü yalnızca zaten doğrudan bağlı üyeler arasında kurulur. Yeni bağlantı, karşıya ek bir ağ adresi (ör. VPN, IPv6) gösterebilir.
@@ -355,7 +356,7 @@ Hız yarıya inmişken sorun yalnızca azınlıkta sürerse, yalnızca onların 
 
 - Alt çubukta "Ekran paylaş" düğmesi → kısa test ("İnternetin ölçülüyor") → çözünürlük ve kare hızı seçimi, altında "Bu ayarla en çok N kişi izleyebilir" → Windows seçicisi. Bilgisayarın kaldırmadığı ya da hiç kişiye yetmeyen ayar kapalı ve nedeniyle görünür.
 - Paylaşanın kartında "Ekran paylaşıyor · İzle".
-- İzlerken görüntü üstte, üye kartları altta dar bir şeritte. Sığdır ve tam ekran (Esc ile çıkış). Başka sekmeye geçilince izleme sürer.
+- İzlerken görüntü üstte, üye kartları altta dar bir şeritte. Sığdır ve tam ekran (Esc ile çıkış). Başka görünüme geçilince izleme sürer: ses görüntü alanından ayrı bir öğede çalar (`ScreenAudio`), görüntü alanı dönünce yeniden kurulur.
 - Paylaşım penceresinde "Bilgisayar sesini de paylaş" açıkken, seçicideki "Sistem sesiyle paylaş" anahtarının da açılması gerektiği yazar. Ses seçilmediyse paylaşan "Ses paylaşılmıyor" görür.
 - İzleyende paylaşılan ses için ayrı ses düzeyi ve susturma vardır. "Herkesi sustur" onu da kapsar.
 - İzleyenin durumları: bağlanıyor, internetin yetişmiyor (uyarı), internetin yetişmediği için kapatıldı, kurulamadı (yeniden dene), bitti.
@@ -386,14 +387,20 @@ src/lib/screen/
   sharing.ts       paylaşan tarafın durum makinesi                                     E1
   watching.ts      izleyen tarafın durum makinesi                                      E1
   session.ts       ikisini ve oda sahibini bir arada tutar, mesajları dağıtır          E1
-  encode.worker.ts tek kodlayıcı, son kare, taşıyıcılara dağıtım                       E2
-  fanout.ts        kuyruk ve tam kare kuralları (saf)                                  E2
+  encode.worker.ts tek kodlayıcı, son kare, taşıyıcılar (encode-messages.ts: mesajları) E2
+  fanout.ts        kuyruk, tam kare ve hızlı koruma kuralları (saf)                    E2
+  broadcast.ts     yayın: işçi, taşıyıcı ve izleyen bağlantıları                       E2
   screen-peer.ts   tek görüntü bağlantısı (gönderen/alan)                              E2
+  renew.ts         kesinti sonrası yenileme kararı (saf)                               E2
+  ramp.ts          internet testinin kuralları (saf); ping.ts: ses gecikmesi (saf)     E2
   line-test.ts     internet testi (gönderen ve alan)                                   E2
-  hw-test.ts       donanım testi ve saklanan sonuç                                     E2
+  hw-test.ts       donanım testi (hw.worker.ts) ve saklanan sonuç                      E2
+  self-test.ts     öz sınama (§4.4)                                                    E2
   capture.ts       getDisplayMedia, iz olayları, ses güvenlik kuralı                   E2
-  screen.svelte.ts oturumun odaya ve arayüze bağlanması                                E2
-src/ui/views/ScreenView.svelte, ScreenBar.svelte, ScreenStart.svelte                   E3
+  media.ts         bunları oturumun istediği arayüzde birleştirir                      E2
+  screen.svelte.ts oturumun odaya ve arayüze bağlanması; text.ts: metinler              E2
+src/ui/views/ScreenStart.svelte (paylaşım penceresi), ScreenStage.svelte (izleme alanı)  E3
+src/ui/ScreenBar.svelte (şerit), ScreenAudio.svelte (izlenen ses)                      E3
 ```
 
 `room.svelte.ts` yalnızca dar bir arayüz verir: üye bağlandı/koptu, gelen `screen-*` mesajı, `send(id, m)`, sahip değişti, oda bitti, kilit/uyku. Temizlik `closeLink` ve `teardown` içinden çağrılır (yalnızca `onLinkEnd` yetmez: `removeMember` onu atlar). Ekran modülü odanın iç durumuna dokunmaz; ekran modülünde yükselen hata odaya geçmez.
@@ -415,9 +422,9 @@ src/ui/views/ScreenView.svelte, ScreenBar.svelte, ScreenStart.svelte            
 | Aşama | İçerik | Geçiş koşulu |
 |---|---|---|
 | E0 Deneme | Atılacak kodla gerçek pencerede. **Yapıldı:** tek kodlama, sonradan katılma, yavaş izleyen, 4K ve 60 fps; seçicinin açılması; uygulama sesi hariç bilgisayar sesi. K1–K9 ölçüldü (§2.4) | Aşağıdaki tablo. Kalan maddeler E2 ve E4'te tamamlanır |
-| E1 Protokol | Mesajlar, paylaşım hakkı, SDP denetimi, hesap ve kesme kuralları, durum makinesi. **Yazıldı**; kesinti sonrası yenilemenin koşulları ve kuyruk kuralları ölçüm gerektirdiği için E2'ye kaldı | Birim testler |
-| E2 Birleştirme | Yakalama, tek kodlayıcı, `ScreenPeer`, iki test, oda bağlantısı, sade arayüz | Uçtan uca ve dar hat testleri |
-| E3 Arayüz | İzleme alanı, şerit, kod maskeleme, ayarlar | Arayüz incelemesi |
+| E1 Protokol | Mesajlar, paylaşım hakkı, SDP denetimi, hesap ve kesme kuralları, durum makinesi. **Yazıldı** | Birim testler |
+| E2 Birleştirme | Yakalama, tek kodlayıcı, `ScreenPeer`, iki test, oda bağlantısı, sade arayüz. **Kod ve ekran kartsız uçtan uca testler yazıldı**; ekran kartıyla, gerçek seçiciyle ve dar hatla ölçümler sırada | Uçtan uca ve dar hat testleri |
+| E3 Arayüz | İzleme alanı, şerit, kod maskeleme, ayarlar. **Yazıldı**, ekran kartsız uçtan uca testleri geçti | Arayüz incelemesi |
 | E4 Saha | Arkadaşlarla gerçek internette; farklı ekran kartları (AMD, Intel) ve en az bir zayıf bilgisayar; OpenTIP | Kurulma oranı ve ses ölçülmüş, büyük sorun yok |
 
 **E0 geçiş koşulları** (sınırdaki durumlar en az 5 kez yinelenir):

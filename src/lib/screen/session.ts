@@ -31,6 +31,9 @@ export interface ScreenView {
     /** Son paylaşımın bitiş nedeni */
     ended: ShareEnd | ''
   }
+  /** Ekranım görünüyor ya da görünmek üzere (paylaşım penceresinden, yakalama ve seçici tamamen
+   *  kapanana kadar): kodlar gizlenir */
+  exposed: boolean
   /** Odadaki paylaşım (benimki dahil) */
   remote: { owner: number; live: boolean; info: ShareInfo | null } | null
   watch: {
@@ -45,6 +48,7 @@ export interface ScreenView {
 export function newScreenView(): ScreenView {
   return {
     share: { phase: 'off', held: false, options: [], software: false, pickFailed: false, quality: null, audio: false, cap: 0, viewers: [], warn: '', ended: '' },
+    exposed: false,
     remote: null,
     watch: { phase: 'off', warn: 'none', ended: '', retryAt: 0 },
   }
@@ -174,13 +178,6 @@ export class ScreenSession {
   stopWatching(): void {
     this.watching?.finish('')
     this.settle()
-  }
-
-  /** Kesinti sonrası bağlantı yenileme (koşullarını E2'deki ölçüm belirler). */
-  renewViewer(id: number): boolean {
-    const ok = this.sharing?.renewViewer(id) ?? false
-    this.settle()
-    return ok
   }
 
   // ---------- oda olayları ----------
@@ -447,7 +444,7 @@ export class ScreenSession {
       warn: s?.warn ?? '',
     })
     const r = this.state?.share
-    put(this.view, { remote: r ? { owner: r.owner, live: r.phase === 'live', info: this.infoOf(r) } : null })
+    put(this.view, { exposed: s !== null || this.picker.open, remote: r ? { owner: r.owner, live: r.phase === 'live', info: this.infoOf(r) } : null })
     const w = this.watching
     this.view.watch.phase = !w ? 'off' : w.queued ? 'queued' : w.stage !== 'playing' ? 'connecting' : w.paused ? 'paused' : 'playing'
     this.view.watch.warn = w?.warn ?? 'none'

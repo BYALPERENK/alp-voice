@@ -31,6 +31,8 @@ const REPEAT_INFO_MS = 10_000
 /** Sıradaki izleyen en geç bu kadar bekler. */
 const TURN_MS = 10_000
 const MAX_PENDING_RENEWS = 4
+/** Kesinti sonrası aynı izleyenin bağlantısı en sık bu aralıkla yenilenir. */
+const RECONNECT_GAP_MS = 60_000
 
 export type SharePhase = 'asking' | 'testing' | 'choose' | 'picking' | 'starting' | 'live'
 export type ShareEnd =
@@ -90,6 +92,7 @@ export class Sharing {
   private readonly requests = new Map<number, { att: string; at: number }>()
   private readonly watchedAt = new Map<number, number>()
   private readonly cooldown = new Map<number, number>()
+  private readonly reconnectedAt = new Map<number, number>()
   private readonly infoSent = new Map<number, { key: string; at: number }>()
 
   constructor(
@@ -417,13 +420,18 @@ export class Sharing {
     } else if (!this.over && sid === this.sid && this.requests.get(from)?.att === att) this.requests.delete(from)
   }
 
-  /** Kesinti sonrası yalnızca görüntü bağlantısını yeniden kurar (§5.4); kötü süre sıfırlanır. */
-  renewViewer(id: number): boolean {
-    const v = this.viewers.get(id)
-    if (this.over || v?.stage !== 'watching') return false
+  /** Kesintiden sonra dipte kalan görüntü bağlantısını (yalnızca onu) yeniden kurar (§5.4). Aynı anda
+   *  bir tane; izleyen gerçekten kötü görüyorsa; kişi başına en sık dakikada bir. Kötü süre sıfırlanır. */
+  private reconnect(now: number) {
+    const all = [...this.viewers.values()]
+    const rtt = this.ctx.room.rtt()
+    const due = all.filter((v) => v.sending && v.stage === 'watching' && v.out?.wantsRenew(rtt.get(v.id) ?? null))
+    if (all.some((v) => v.stage !== 'watching')) return
+    const v = due.find((x) => this.board.struggling(x.id) && now - (this.reconnectedAt.get(x.id) ?? -Infinity) >= RECONNECT_GAP_MS)
+    if (!v) return
+    this.reconnectedAt.set(v.id, now)
     this.hold(v, 'renew')
-    this.board.forgive(id, this.ctx.now())
-    return true
+    this.board.forgive(v.id, now)
   }
 
   // ---------- gönderme koşulu ----------
@@ -547,6 +555,7 @@ export class Sharing {
       const s = v.sending ? v.out?.sample() : null
       if (s) this.board.sample(v.id, now, s)
     }
+    this.reconnect(now)
     for (const a of this.board.tick(now)) {
       this.act(a, now)
       if (this.over) return

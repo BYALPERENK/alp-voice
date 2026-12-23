@@ -47,6 +47,11 @@ export class FakeOut {
   sample() {
     return this.stats
   }
+  /** Kesinti sonrası yenileme gerekiyor */
+  stuck = false
+  wantsRenew() {
+    return this.stuck
+  }
   close() {
     this.closed = true
     this.sending = false

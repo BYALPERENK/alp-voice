@@ -74,6 +74,8 @@ export type ScreenMessage =
   | { type: 'screen-probe'; sid: string; att: string; step: 'sdp'; kind: 'offer' | 'answer'; sdp: string }
   | { type: 'screen-probe'; sid: string; att: string; step: 'report'; k: number; bytes: number; delay: number }
   | { type: 'screen-probe'; sid: string; att: string; step: 'end' }
+  /** Paylaşan → üye ve cevabı: ses bağlantısının gidiş-dönüşü (`ping.ts`) */
+  | { type: 'screen-ping' | 'screen-pong'; n: number }
   | { type: 'screen-watch'; sid: string; att: string }
   | { type: 'screen-sdp'; sid: string; att: string; kind: 'offer' | 'answer'; sdp: string }
   | { type: 'screen-flow'; sid: string; att: string; state: FlowState }
@@ -136,6 +138,9 @@ export function parseScreen(o: Record<string, unknown>): ScreenMessage | null {
       if (!oneOf(HEIGHTS, o.height) || !oneOf(RATES, o.fps) || typeof o.audio !== 'boolean') return null
       if (!isInt(o.cap, MAX_VIEWERS) || !isInt(o.used, MAX_VIEWERS)) return null
       return { type: 'screen-info', sid: o.sid, codec: o.codec, height: o.height, fps: o.fps, cap: o.cap, used: o.used, audio: o.audio }
+    case 'screen-ping':
+    case 'screen-pong':
+      return isInt(o.n, MAX_REV) ? { type: o.type, n: o.n } : null
     default:
   }
 

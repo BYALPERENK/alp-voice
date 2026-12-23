@@ -48,6 +48,10 @@ import alertCircle from '@tabler/icons/outline/alert-circle.svg?raw'
 import shieldCheck from '@tabler/icons/outline/shield-check.svg?raw'
 import dots from '@tabler/icons/outline/dots.svg?raw'
 import cloudOff from '@tabler/icons/outline/cloud-off.svg?raw'
+import maximize from '@tabler/icons/outline/maximize.svg?raw'
+import minimize from '@tabler/icons/outline/minimize.svg?raw'
+import volumeOff from '@tabler/icons/outline/volume-off.svg?raw'
+import screenShare from '@tabler/icons/outline/screen-share.svg?raw'
 import deviceDesktop from '@tabler/icons/outline/device-desktop.svg?raw'
 
 const RAW = {
@@ -65,6 +69,10 @@ const RAW = {
   dots,
   'cloud-off': cloudOff,
   'device-desktop': deviceDesktop,
+  maximize,
+  minimize,
+  'volume-off': volumeOff,
+  'screen-share': screenShare,
   'alert-triangle': alertTriangle,
   'arrow-left': arrowLeft,
   check,

@@ -10,6 +10,9 @@
   import { loadSettings, settingsMeta } from './lib/settings.svelte'
   import { initSystem } from './lib/system.svelte'
   import Icon from './ui/Icon.svelte'
+  import { screenShare } from './lib/screen/screen.svelte'
+  import ScreenAudio from './ui/ScreenAudio.svelte'
+  import ScreenBar from './ui/ScreenBar.svelte'
   import Sidebar from './ui/Sidebar.svelte'
   import StatusBar from './ui/StatusBar.svelte'
   import TitleBar from './ui/TitleBar.svelte'
@@ -126,8 +129,10 @@
 
 <svelte:window onkeydown={onKey} oncontextmenu={onContextMenu} onmouseup={onMouseUp} />
 
-<div class="app">
+<div class="app" class:exposed={screenShare.view.exposed}>
   <TitleBar />
+  <ScreenBar />
+  <ScreenAudio />
   <div class="body">
     <Sidebar />
     <main class="main">

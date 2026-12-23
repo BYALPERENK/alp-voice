@@ -1,5 +1,6 @@
 <script lang="ts">
   import { errText, log } from '../lib/log.svelte'
+  import { screenShare } from '../lib/screen/screen.svelte'
   import Icon from './Icon.svelte'
 
   let { code }: { code: string } = $props()
@@ -21,7 +22,7 @@
 <div class="codebox">
   <textarea class="textarea" readonly rows="4" value={code} aria-label="Gönderilecek kod" onfocus={(e) => e.currentTarget.select()}></textarea>
   <div class="row">
-    <span class="muted small">{code.length.toLocaleString('tr-TR')} karakter</span>
+    <span class="muted small">{screenShare.view.exposed ? 'Ekran paylaşırken gizli' : `${code.length.toLocaleString('tr-TR')} karakter`}</span>
     <button class="btn primary" onclick={copy}>
       <Icon name={copied ? 'check' : 'copy'} size={16} />
       {copied ? 'Kopyalandı' : 'Kodu kopyala'}

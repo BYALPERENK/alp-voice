@@ -1,11 +1,16 @@
 <script lang="ts">
   import { kick, room, setMemberVolume, type Member } from '../../lib/call/room.svelte'
   import { pingColor } from '../../lib/rtc/stats'
+  import { endRemoteShare, screenShare, watchShare } from '../../lib/screen/screen.svelte'
+  import { WATCH_BLOCK, qualityText } from '../../lib/screen/text'
   import Icon from '../Icon.svelte'
   import { initials } from '../format'
 
-  let { m }: { m: Member } = $props()
+  /** `compact`: izlerken görüntünün altındaki dar şerit */
+  let { m, compact = false }: { m: Member; compact?: boolean } = $props()
   let confirmKick = $state(false)
+  const remote = $derived(screenShare.view.remote)
+  const shared = $derived(remote?.owner === m.id && remote.live ? remote : null)
   const host = $derived(room.hostId === m.id)
   /** Karşının gerçekte çalışan gürültü bastırması (onun mikrofonuna, yani bize gelen sesine uygulanır) */
   const NOISE_LABELS = { ai: 'yapay zekâ', webrtc: 'standart', off: 'kapalı' } as const
@@ -35,7 +40,19 @@
         {#if m.lossPct != null && m.lossPct > 1}<span class="loss">· kayıp %{m.lossPct}</span>{/if}
       {/if}
     </div>
-    {#if m.link === 'connected' && m.noise}
+    {#if shared}
+      <div class="screen">
+        <Icon name="screen-share" size={14} />
+        <span title={shared.info ? qualityText(shared.info) : ''}>Ekran paylaşıyor</span>
+        {#if screenShare.view.watch.phase === 'off'}
+          <button class="btn primary sm" disabled={screenShare.watchBlock !== null} title={screenShare.watchBlock ? WATCH_BLOCK[screenShare.watchBlock] : ''} onclick={watchShare}>
+            {screenShare.watchBlock === 'full' && shared.info ? `Dolu (${shared.info.used}/${shared.info.cap})` : 'İzle'}
+          </button>
+        {/if}
+        {#if room.isHost}<button class="btn ghost sm" onclick={endRemoteShare} title="Bu kişinin paylaşımını bitir">Bitir</button>{/if}
+      </div>
+    {/if}
+    {#if m.link === 'connected' && m.noise && !compact}
       <div class="note" class:off={m.noise === 'off'} title="Bu kişinin mikrofonuna uygulanan gürültü bastırma; ondan gelen sesteki gürültüyü belirler">
         Gürültü bastırma: {NOISE_LABELS[m.noise]}
       </div>
@@ -85,6 +102,7 @@
   .bad { display: inline-flex; align-items: center; gap: 5px; color: var(--red); }
   .num { font-variant-numeric: tabular-nums; }
   .loss { color: var(--yellow); }
+  .screen { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; font-size: 12px; color: var(--green); }
   .note { font-size: 11px; color: var(--ink-4); margin-top: -2px; }
   /* Uyarı sarısının bir ton sakini: not gibi dursun, bağırmasın */
   .note.off { color: #d9b25c; }

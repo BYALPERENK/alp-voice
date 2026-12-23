@@ -10,6 +10,7 @@
   import { codeKind, wrongBoxText } from '../../lib/codekind'
   import { sanitizeNick } from '../../lib/invite/codec'
   import { settings } from '../../lib/settings.svelte'
+  import { screenShare } from '../../lib/screen/screen.svelte'
   import Icon from '../Icon.svelte'
   import { ui } from '../ui.svelte'
 
@@ -193,7 +194,11 @@
       <h1>Kurtarma kodunu sakla</h1>
       <p class="muted">Bu kod yalnızca şimdi gösterilir. Klasörün kaybolursa ya da başkasının eline geçerse hesabını bu kodla geri alırsın. Kâğıda yaz ya da bir parola yöneticisine kaydet; kimseyle paylaşma.</p>
     </div>
-    <div class="recovery mono selectable" aria-label="Kurtarma kodu">{draft.recoveryCode}</div>
+    {#if screenShare.view.exposed}
+      <div class="banner warn"><Icon name="lock" size={16} /><span class="grow">Ekranını paylaşırken kurtarma kodu gösterilmez. Paylaşımı durdurunca burada görünür.</span></div>
+    {:else}
+      <div class="recovery mono selectable" aria-label="Kurtarma kodu">{draft.recoveryCode}</div>
+    {/if}
     <div class="row">
       <button class="btn" onclick={copyRecovery}><Icon name={copied ? 'check' : 'copy'} size={16} />{copied ? 'Kopyalandı' : 'Kopyala'}</button>
       <span class="muted small">Panoya kopyalanan metin Windows pano geçmişinde kalabilir.</span>

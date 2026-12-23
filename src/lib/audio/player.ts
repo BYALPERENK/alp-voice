@@ -91,23 +91,29 @@ export class RemotePlayer {
 }
 
 /** Seçili çıkışa kısa bir deneme sesi çalar. */
-export async function playTestTone(sinkId: string): Promise<void> {
+export const playTestTone = (sinkId: string): Promise<void> => playTone(sinkId, 660, 0.12, 0.6)
+/** Biri ekranını izlemeye başladı: uygulama küçültülmüşken de fark edilsin. `ok`: çıkış hazır olunca
+ *  yeniden sorulur (bu arada sağırlaştırılmış ya da aygıt değişmiş olabilir). */
+export const playViewerTone = (sinkId: string, ok: () => boolean): Promise<void> => playTone(sinkId, 880, 0.06, 0.25, ok)
+
+async function playTone(sinkId: string, hz: number, level: number, secs: number, ok = () => true): Promise<void> {
   const ctx = new AudioContext()
   try {
     const osc = ctx.createOscillator()
-    osc.frequency.value = 660
+    osc.frequency.value = hz
     const g = ctx.createGain()
     g.gain.setValueAtTime(0, ctx.currentTime)
-    g.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.03)
-    g.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.6)
+    g.gain.linearRampToValueAtTime(level, ctx.currentTime + 0.03)
+    g.gain.linearRampToValueAtTime(0, ctx.currentTime + secs)
     const dest = ctx.createMediaStreamDestination()
     osc.connect(g).connect(dest)
     const el = new Audio()
     el.srcObject = dest.stream
     if (sinkArg(sinkId)) await el.setSinkId(sinkArg(sinkId))
+    if (!ok()) return
     osc.start()
     await el.play()
-    await new Promise((r) => setTimeout(r, 650))
+    await new Promise((r) => setTimeout(r, secs * 1000 + 50))
     osc.stop()
     el.pause()
     el.srcObject = null

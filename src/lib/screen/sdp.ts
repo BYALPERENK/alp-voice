@@ -107,6 +107,17 @@ export function checkProbeSdp(sdp: string): void {
   if (Number(port) === 0 || proto !== 'UDP/DTLS/SCTP' || formats.join() !== 'webrtc-datachannel') throw new SdpError('veri kanalı')
 }
 
+/** İzleyenin kendi cevabına: bilgisayar sesi stereo ve 128 kbps gelsin (Opus varsayılanı tek kanaldır). */
+export function withStereo(answer: string): string {
+  return answer.replace(/^m=audio [^]*?(?=^m=|(?![^]))/m, (section) => {
+    const pt = /^a=rtpmap:(\d+) opus\//im.exec(section)?.[1]
+    if (!pt) return section
+    const extra = 'stereo=1;maxaveragebitrate=128000'
+    const line = new RegExp(`^(a=fmtp:${pt} [^\\r\\n]*)`, 'm')
+    return line.test(section) ? section.replace(line, `$1;${extra}`) : section.replace(new RegExp(`^(a=rtpmap:${pt} [^\\r\\n]*)`, 'm'), `$1\r\na=fmtp:${pt} ${extra}`)
+  })
+}
+
 /**
  * Cevaba, uygulanmadan önce başlangıç hızını yazar (Chromium'a özgü): yoksa sonradan gelen izleyen
  * 5–10 sn takılır. Denetlenmiş (`checkScreenSdp`) cevap verilmelidir. `x-google-min-bitrate` bilerek yazılmaz: dar hatta sesi bozar; karşıdan gelirse silinir.

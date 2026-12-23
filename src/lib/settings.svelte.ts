@@ -5,6 +5,7 @@ import { sanitizeNick } from './invite/codec'
 import { errText, log } from './log.svelte'
 import { call } from './platform'
 import type { JoinMode } from './account/types'
+import { parseHwResult, type HwResult } from './screen/hw-test'
 
 /** Konuşma modu: açık mikrofon, ses algılama (konuşunca açılır) ya da bas-konuş */
 export type TalkMode = 'open' | 'vad' | 'ptt'
@@ -49,6 +50,8 @@ export interface Settings {
   /** İsteğe bağlı üyelik: "Sunucuya bağlan" (kapalıysa çevrimdışı görünür) ve odama tek tıkla
    * katılma kipi (kapalıda oda arkadaşlara gösterilmez). docs/UYELIK.md §6.1, §7 */
   account: { connect: boolean; joinMode: JoinMode }
+  /** Ekran paylaşımı: donanım testinin sonucu (bilgisayar başına bir kez, docs/EKRAN.md §5.3) */
+  screen: { hardware: HwResult | null }
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -64,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   vad: { thresholdDb: VAD_DEFAULT_DB },
   // Kullanıcı kararı (2026-12-21): arkadaşlar doğrudan katılabilir.
   account: { connect: true, joinMode: 'open' },
+  screen: { hardware: null },
 }
 
 const str = (x: unknown, max: number): string | null => (typeof x === 'string' && x.length <= max ? x : null)
@@ -98,6 +102,7 @@ export function validateSettings(x: unknown): Settings {
     noise: noiseMode(o.noise, d.noise),
     vad: { thresholdDb: vadDb((o.vad as Record<string, unknown> | undefined)?.thresholdDb, d.vad.thresholdDb) },
     account: accountSettings(o.account),
+    screen: { hardware: parseHwResult((o.screen as Record<string, unknown> | undefined | null)?.hardware) },
   }
 }
 

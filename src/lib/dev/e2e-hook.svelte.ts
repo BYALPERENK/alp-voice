@@ -7,6 +7,7 @@ import type { JoinNotice } from '../account/types'
 import { createRoom, debugAudio, debugBreakNoise, joinFriend, micStats, room } from '../call/room.svelte'
 import { logs } from '../log.svelte'
 import { NOISE_MODES, settings, type NoiseMode } from '../settings.svelte'
+import { screenShare } from '../screen/screen.svelte'
 import { handleSystemEvent, system, type SystemKind } from '../system.svelte'
 
 /** Uygulamanın açtığı tüm mikrofon parçaları (kapatılmayan parça kalıyor mu, testler için). */
@@ -49,6 +50,8 @@ export function install(): void {
     /** Açık (kapatılmamış) bağlantılar */
     pcs: () => pcs.filter((p) => p.connectionState !== 'closed'),
     snapshot: () => $state.snapshot(room),
+    /** Ekran paylaşımının görünümü */
+    screen: () => ({ ...$state.snapshot(screenShare.view), audioNote: screenShare.audioNote, hasStream: screenShare.stream !== null }),
     audio: () => debugAudio(),
     mic: () => micStats(),
     breakNoise: () => debugBreakNoise(),

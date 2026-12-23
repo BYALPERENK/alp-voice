@@ -116,6 +116,8 @@ p { margin: 0; }
 .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: 0 0 0 1px var(--blue); }
 /* Kodlar boşluksuz olduğu için her yerden bölünür; ipucu metni ise kelimelerden bölünmeli. */
 .textarea:placeholder-shown { word-break: normal; }
+/* Ekran paylaşılırken kodlar okunmaz (bütün çok satırlı kutular kod kutusudur); kopyalama çalışır. */
+.exposed .textarea:not(:placeholder-shown) { -webkit-text-security: disc; }
 .input::placeholder, .textarea::placeholder { color: var(--ink-4); font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 12.5px; }
 
 /* ---------- kart, rozet, bant ---------- */

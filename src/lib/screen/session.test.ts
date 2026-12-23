@@ -148,17 +148,21 @@ describe('paylaşmaya başlama', () => {
     const s = net.n(2)
     const g = await gate()
     s.picker = g.p
+    expect(s.view.exposed).toBe(false)
     s.session.beginShare()
+    expect(s.view.exposed).toBe(true) // kodlar seçiciden önce gizlenir
     await net.flush()
     s.session.pickSource(HD, true)
     await net.flush()
     stop(net)
     await net.flush()
     expect(s.view.share.phase).toBe('off')
+    expect(s.view.exposed).toBe(true) // seçici hâlâ açık
     if (net.inRoom.has(2)) expect(s.session.beginShare()).toBe('picker')
     g.open()
     await net.flush()
     expect(s.cast.stopped).toBe(true)
+    expect(s.view.exposed).toBe(false)
     expect(net.sent.some((p) => p.m.type === 'screen-live')).toBe(false)
     if (net.inRoom.has(2)) expect(s.session.beginShare()).toBeNull()
   })
@@ -586,7 +590,14 @@ describe('izleyenler', () => {
     const net = new Net(3)
     await share(net, 2)
     await watch(net, 2, 3)
-    expect(net.n(2).session.renewViewer(3)).toBe(true)
+    // Yenileme ancak bağlantı bunu isterse ve izleyen gerçekten kötü görüyorsa yapılır.
+    const [out] = net.n(2).cast.outs
+    out.stuck = true
+    await net.run(3_000)
+    expect(out.closed).toBe(false)
+    net.slow.set(out, { factor: 0, congested: true })
+    await net.run(4_000)
+    net.slow.clear()
     await net.run(2_000, () => pair(net, 2, 3, 1))
     expect(net.n(2).cast.outs.map((o) => o.closed)).toEqual([true, false])
     expect(net.n(3).view.watch.phase).toBe('playing')

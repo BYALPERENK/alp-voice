@@ -4,6 +4,8 @@
   import { vadMeter } from '../../lib/audio/vad.svelte'
   import { MAX_ROOM_SIZE } from '../../lib/call/protocol'
   import { canInvite, createInvite, dismissInfo, leave, room, toggleDeafen, toggleMute } from '../../lib/call/room.svelte'
+  import { screenShare } from '../../lib/screen/screen.svelte'
+  import { SHARE_BLOCK } from '../../lib/screen/text'
   import { system } from '../../lib/system.svelte'
   import { settings } from '../../lib/settings.svelte'
   import Icon from '../Icon.svelte'
@@ -15,10 +17,15 @@
   import JoinModePicker from './JoinModePicker.svelte'
   import LeaveDialog from './LeaveDialog.svelte'
   import MemberCard from './MemberCard.svelte'
+  import ScreenStage from './ScreenStage.svelte'
+  import ScreenStart from './ScreenStart.svelte'
 
   // Host'ta davet paneli: bekleyen davet varken ya da kullanıcı açtığında görünür.
   let panelOpen = $state(true)
+  let shareOpen = $state(false)
   const showPanel = $derived(room.isHost && panelOpen && (room.invites.length > 0 || canInvite()))
+  // İzlerken görüntü alanı kaplar; kişiler altta dar bir şeride iner.
+  const watching = $derived(screenShare.view.watch.phase !== 'off')
   const count = $derived(1 + room.members.length)
   // Oda sahibi önce, sonra katılım sırası.
   const sorted = $derived([...room.members].sort((a, b) => (a.id === room.hostId ? -1 : b.id === room.hostId ? 1 : a.id - b.id)))
@@ -90,7 +97,9 @@
       </div>
     {/if}
 
-    <div class="grid">
+    <ScreenStage />
+
+    <div class="grid" class:strip={watching}>
       <!-- ben -->
       <div class="me" class:speaking={room.speaking}>
         <div class="avatar">{initials(settings.nick)}</div>
@@ -119,7 +128,7 @@
       </div>
 
       {#each sorted as m (m.id)}
-        <MemberCard {m} />
+        <MemberCard {m} compact={watching} />
       {/each}
 
       {#if room.members.length === 0}
@@ -137,6 +146,9 @@
       <button class="icon-btn" class:off={room.deafened} onclick={toggleDeafen} title={room.deafened ? 'Sesi aç (Ctrl+D)' : 'Sağırlaştır (Ctrl+D)'} aria-label="Sağırlaştır" aria-pressed={room.deafened}>
         <Icon name={room.deafened ? 'headphones-off' : 'headphones'} size={20} />
       </button>
+      <button class="icon-btn" onclick={() => (shareOpen = true)} disabled={screenShare.shareBlock !== null} title={screenShare.shareBlock ? SHARE_BLOCK[screenShare.shareBlock] : 'Ekran paylaş'} aria-label="Ekran paylaş">
+        <Icon name="screen-share" size={20} />
+      </button>
       <button class="icon-btn danger" onclick={() => leave()} disabled={room.leaving} title="Odadan ayrıl" aria-label="Ayrıl">
         <Icon name="phone-off" size={20} />
       </button>
@@ -145,6 +157,10 @@
 
   {#if showPanel}
     <InvitePanel onclose={() => (panelOpen = false)} />
+  {/if}
+
+  {#if shareOpen}
+    <ScreenStart onclose={() => (shareOpen = false)} />
   {/if}
 
   {#if room.leaveDialog}
@@ -159,6 +175,8 @@
   .friends-mode { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
   .friends-mode .warn { color: var(--yellow); }
   .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; align-content: start; overflow-y: auto; min-height: 0; }
+  .strip { flex: none; display: flex; overflow: auto hidden; padding-bottom: 4px; }
+  .strip > :global(*) { flex: 0 0 230px; }
   .me { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: var(--radius-lg); background: var(--bg-2); border: 1px solid var(--line); transition: border-color var(--dur), box-shadow var(--dur); min-width: 0; }
   .me.speaking { border-color: var(--green); box-shadow: 0 0 0 1px var(--green) inset; }
   .me.speaking .avatar { box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 4px var(--green); }
