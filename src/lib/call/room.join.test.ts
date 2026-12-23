@@ -17,6 +17,8 @@ function deferred<T>(): Deferred<T> {
 const h = vi.hoisted(() => ({
   peers: [] as any[],
   throwNextPeer: false,
+  warmUp: async () => undefined as void,
+  micOpens: 0,
 }))
 
 vi.mock('../platform', () => ({
@@ -125,6 +127,7 @@ vi.mock('../audio/mic', () => {
       public gateRequested: boolean,
     ) {}
     static async open(_id: string, noise: string, vad: unknown) {
+      h.micOpens++
       return new MicChain(noise, vad !== null)
     }
     setEnabled() {}
@@ -137,6 +140,7 @@ vi.mock('../audio/mic', () => {
   return { MicChain, AI_MODEL: 'x', MODEL_NAMES: { x: 'x' }, resetNoiseFailures() {} }
 })
 
+vi.mock('../rtc/warmup', () => ({ warmUpCodecs: () => h.warmUp() }))
 vi.mock('../audio/player', () => ({
   playRoomTone: async () => undefined,
   playViewerTone: async () => undefined,
@@ -753,5 +757,45 @@ describe('capacity helpers', () => {
     expect(seatsUsed(51)).toBe(5)
     expect(seatsUsed()).toBeLessThan(MAX_ROOM_SIZE)
     room.invites.splice(0)
+  })
+})
+
+describe('ilk bağlantı pencereyi dondurmasın', () => {
+  const waiting = () => {
+    const d = deferred<void>()
+    h.warmUp = () => d.promise
+    return d
+  }
+  afterEach(() => {
+    h.warmUp = async () => undefined
+  })
+
+  it('oda kurma: ekran kartı cevap verene kadar bağlantı kurulmaz', async () => {
+    const d = waiting()
+    const before = h.peers.length
+    const p = createRoom()
+    await flush()
+    expect(h.peers.length).toBe(before)
+    d.resolve()
+    await flush()
+    expect(h.peers.length).toBe(before + 1)
+    h.peers.at(-1).offer.resolve(desc)
+    await p
+  })
+
+  it('arkadaşa katılma: beklerken vazgeçilirse mikrofon açılmaz, istek de bağlantı da çıkmaz', async () => {
+    const d = waiting()
+    const before = h.peers.length
+    const opens = h.micOpens
+    calls = []
+    const p = joinFriend('acc1', 'Veli')
+    await flush()
+    cancelJoin()
+    d.resolve()
+    expect(await p).toBe(false)
+    expect(h.micOpens).toBe(opens)
+    expect(room.error).toBe('')
+    expect(h.peers.length).toBe(before)
+    expect(named('account_join_request')).toEqual([])
   })
 })

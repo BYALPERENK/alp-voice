@@ -7,6 +7,7 @@
   import { missingFeatures } from './lib/compat'
   import { errText, log } from './lib/log.svelte'
   import { appWindow, call, inTauri, type AppInfo } from './lib/platform'
+  import { warmUpCodecs } from './lib/rtc/warmup'
   import { loadSettings, settingsMeta } from './lib/settings.svelte'
   import { initSystem } from './lib/system.svelte'
   import Icon from './ui/Icon.svelte'
@@ -78,6 +79,7 @@
       log(`Eksik WebView2 özellikleri: ${missing.join(', ')}`, 'error')
       return
     }
+    void warmUpCodecs()
     const stopRoom = initRoom()
     let stopSystem: (() => void) | undefined
     let stopAccount: (() => void) | undefined

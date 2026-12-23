@@ -29,6 +29,7 @@ import { INVITE_TTL_MS, InviteError, decodeInvite, encodeInvite, newInviteId, ty
 import { errText, log } from '../log.svelte'
 import { summarizeCandidates, type NatVerdict } from '../rtc/ice'
 import { SdpError, checkRemoteSdp, redactConn } from '../rtc/sdp'
+import { warmUpCodecs } from '../rtc/warmup'
 import { saveSettingsSoon, settings, type NoiseMode } from '../settings.svelte'
 import { SCREEN_PROTO, type ScreenMessage } from '../screen/messages'
 import { screenRoom } from '../screen/screen.svelte'
@@ -235,6 +236,9 @@ const NOISE_NAMES = { off: 'kapalı', webrtc: 'yerleşik (klasik)', ai: `yapay z
 
 /** Mikrofonu seçili gürültü bastırmayla açar. Parçalar kapalı başlar; kapıyı applyGate açar. */
 async function openMic(): Promise<MicChain> {
+  const my = gen
+  await warmUpCodecs() // her ilk bağlantı mikrofondan sonra kurulur; pencere orada donmasın
+  if (stale(my)) throw new Error('Vazgeçildi') // beklerken vazgeçildi: mikrofon hiç açılmasın (çağıranlar bunu göstermez)
   let s: MicChain
   try {
     s = await MicChain.open(settings.input.id, settings.noise, settings.mode === 'vad' ? { thresholdDb: settings.vad.thresholdDb } : null)
@@ -358,6 +362,7 @@ async function doSwitchInput(): Promise<void> {
       if (stale(my)) return
     }
   } catch (e) {
+    if (stale(my)) return
     log(`Mikrofon değiştirilemedi: ${errText(e)}`, 'error')
     room.error = errText(e)
   } finally {
