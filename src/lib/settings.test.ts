@@ -31,4 +31,10 @@ describe('ayarlar: ses algılama', () => {
     expect(validateSettings({ vad: { thresholdDb: 'x' } }).vad.thresholdDb).toBe(VAD_DEFAULT_DB)
     expect(validateSettings({ vad: null }).vad.thresholdDb).toBe(VAD_DEFAULT_DB)
   })
+
+  it('yavaş ekran yakalama yalnızca açıkça yazılmışsa açık', () => {
+    expect(validateSettings({}).screen.slow).toBe(false)
+    expect(validateSettings({ screen: { slow: 'true' } }).screen.slow).toBe(false)
+    expect(validateSettings({ screen: { slow: true } }).screen).toEqual({ hardware: null, slow: true })
+  })
 })

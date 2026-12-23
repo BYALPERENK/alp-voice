@@ -4,7 +4,7 @@
 import { errText, log } from '../log.svelte'
 import { saveSettingsSoon, settings } from '../settings.svelte'
 import type { Quality } from './budget'
-import type { AudioNote } from './capture'
+import { FrameWatch, type AudioNote } from './capture'
 import { createMedia } from './media'
 import type { ScreenMessage } from './messages'
 import { Pinger } from './ping'
@@ -20,6 +20,8 @@ export const screenShare = $state({
   stream: null as MediaStream | null,
   audioNote: 'off' as AudioNote,
   test: '' as '' | 'hardware' | 'line',
+  /** Hızlı yakalama çalışmadı: yeniden açılınca öbür yöntem kullanılacak */
+  restart: false,
   shareBlock: 'no-room' as ShareBlock | null,
   watchBlock: 'nothing' as WatchBlock | null,
   /** İzlenen paylaşımın sesi (kullanıcının seçimi) */
@@ -31,6 +33,7 @@ let session: ScreenSession | null = null
 let port: Omit<RoomPort, 'rtt'> | null = null
 let stopTick: (() => void) | null = null
 const pinger = new Pinger()
+const frames = new FrameWatch()
 const now = () => performance.now()
 
 function guard<T>(f: () => T, fallback: T): T {
@@ -74,6 +77,12 @@ export const screenRoom = {
       },
       onStream: (s) => (screenShare.stream = s),
       onAudio: (n) => (screenShare.audioNote = n),
+      onFrames: (came) => {
+        if (!frames.broken(came) || settings.screen.slow) return
+        settings.screen.slow = screenShare.restart = true
+        saveSettingsSoon()
+        log('Hızlı ekran yakalama çalışmadı; uygulama yeniden açılınca öbür yöntem kullanılacak', 'warn')
+      },
       onTest: (t) => (screenShare.test = t),
       log,
     })
@@ -115,6 +124,12 @@ export const pickSource = (q: Quality, audio: boolean): void => run((s) => void 
 export const stopShare = (): void => run((s) => s.stopShare())
 export const endRemoteShare = (): void => run((s) => s.endRemoteShare())
 export const watchShare = (): void => run((s) => void s.watch())
+/** Ayarlar → Yeniden ölç. Yakalama yöntemi yalnızca açılışta değişir. */
+export function remeasure(): void {
+  settings.screen = { hardware: null, slow: false }
+  screenShare.restart = false
+  saveSettingsSoon()
+}
 /** Bitiş bildirimlerini kapatır. */
 export function dismissEnds(): void {
   screenShare.view.share.ended = ''

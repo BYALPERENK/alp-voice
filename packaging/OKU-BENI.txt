@@ -57,6 +57,7 @@ Denenecekler
 ------------
 - YENİ: Ekran paylaşımı: önce 1080p 30, sonra 1080p 60 ve 1440p. İzleyende
   takılma var mı? Oyun açıkken paylaşınca oyun ya da konuşma sesi bozuluyor mu?
+  Renkler doğru mu (koyu yerler simsiyah olmamalı)?
 - YENİ: Giriş/çıkış sesi: duyuluyor mu, seviyesi rahatsız ediyor mu?
 - Ses kalitesi, ping, mikrofon kapatma / sağırlaştırma, kişi başı ses ayarı
 - Ayarlar: giriş/çıkış cihazı, bas-konuş (PTT) / açık mikrofon
@@ -67,6 +68,13 @@ Denenecekler
 - YENİ: Ses algılama (Ayarlar → Konuşma → Ses algılama): konuşunca mikrofon
   açılır, susunca kapanır. Turuncu çizgiyi sürükleyerek eşiği ayarla; yeşil
   çubuk sesin. Kelime başı/sonu kesiliyor mu, oyun sesi mikrofonu açıyor mu?
+
+0.4.1'de değişenler
+-------------------
+- Ekran paylaşımı seçilen kare hızına çok yaklaşır; oyun öndeyken de düşmez.
+  Yalnızca paylaşanın 0.4.1 olması yeter.
+- "Hızlı ekran yakalama bu bilgisayarda çalışmadı" yazarsa uygulamayı kapatıp
+  yeniden aç, sonra tekrar paylaş.
 
 0.4.0'da değişenler
 -------------------

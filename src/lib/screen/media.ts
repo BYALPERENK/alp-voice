@@ -3,7 +3,7 @@
 
 import { Cast } from './broadcast'
 import { sameQuality, type Quality } from './budget'
-import { openCapture, type AudioNote } from './capture'
+import { NoFrames, openCapture, type AudioNote } from './capture'
 import { fitsScreen } from './frame-size'
 import { machineId, mergeHw, retryDue, runHwTest, type HwResult } from './hw-test'
 import { LineTest, ProbeReceiver } from './line-test'
@@ -20,6 +20,8 @@ export interface MediaDeps {
   /** İzlenen görüntü; kapanınca `null` */
   onStream(s: MediaStream | null): void
   onAudio(n: AudioNote): void
+  /** Yakalama denendi: seçilen kaynaktan kare geldi mi */
+  onFrames(came: boolean): void
   /** Şu an hangi test sürüyor */
   onTest(t: '' | 'hardware' | 'line'): void
   log(msg: string, level?: 'info' | 'warn' | 'error'): void
@@ -118,14 +120,17 @@ export function createMedia(d: MediaDeps): MediaPort {
             source.audio = null
             note = 'ended'
           }
+          d.onFrames(true)
           d.onAudio(note)
-          d.log(`Ekran paylaşımı: ${q.height}p${q.fps}, ${cast.codec}, ${software ? 'işlemci' : 'ekran kartı istendi'}, bilgisayar sesi: ${note}`)
+          d.log(`Ekran paylaşımı: ${q.height}p${q.fps}, ${cast.codec}, ${software ? 'işlemci' : 'ekran kartı istendi'}, yakalama: ${cast.texture ? 'ekran kartında' : 'işlemcide'}, bilgisayar sesi: ${note}`)
           return cast
         } catch (e) {
+          const { stats } = source.video as MediaStreamTrack & { stats?: { deliveredFrames: number } }
           source.stop()
-          throw e
+          throw stats?.deliveredFrames === 0 ? new NoFrames(`${text(e)}, hiç kare gelmedi`) : e
         }
       }).catch((e) => {
+        if (e instanceof NoFrames) d.onFrames(false)
         d.log(`Ekran yakalanamadı: ${text(e)}`, 'warn')
         throw e
       })

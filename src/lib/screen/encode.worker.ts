@@ -56,6 +56,9 @@ let carrierStamp = -1
 let carriers = 0
 let resumedAt = -Infinity
 let shade = 0
+/** Kodlanan görüntünün renk bilgisi. İzleyen, taşıyıcının etiketini gerçek görüntüye de uygular: taşıyıcı
+ *  aynı bilgiyi taşımazsa renkler bazı paylaşımlarda koyulaşır. */
+let space: VideoColorSpaceInit | undefined
 let dead = false
 const luma = CARRIER_W * CARRIER_H
 const carrierPixels = new Uint8Array(luma * 1.5).fill(128)
@@ -77,7 +80,7 @@ function sendCarrier(stamp: number) {
   // Artmayan damgalı kareyi WebRTC sessizce atar.
   carrierStamp = Math.max(stamp, carrierStamp + 1000)
   carrierPixels.fill((shade ^= 1) ? 16 : 18, 0, luma)
-  const f = new VideoFrame(carrierPixels, { format: 'I420', codedWidth: CARRIER_W, codedHeight: CARRIER_H, timestamp: carrierStamp })
+  const f = new VideoFrame(carrierPixels, { format: 'I420', codedWidth: CARRIER_W, codedHeight: CARRIER_H, timestamp: carrierStamp, colorSpace: space })
   carrier.write(f).then(() => void carriers--, (e) => (f.close(), fatal(e)))
 }
 
@@ -98,7 +101,8 @@ async function tryEncoder(c: VideoEncoderConfig, sample: VideoFrame): Promise<Vi
   let settle!: () => void
   const settled = new Promise<void>((ok) => (settle = ok))
   const e = new VideoEncoder({
-    output: (chunk) => {
+    output: (chunk, meta) => {
+      space = meta?.decoderConfig?.colorSpace ?? space
       if (state === 'works') return onChunk(chunk)
       if (state === 'trying') state = 'works' // ilk çıktı kimseye verilmez; yayın yeni bir tam kareyle başlar
       settle()
@@ -175,21 +179,40 @@ function resize(f: VideoFrame, t: number) {
   encoder!.configure(config) // yeni boyut kendiliğinden tam kareyle başlar
 }
 
+const copy = new OffscreenCanvas(1, 1)
+const copier = copy.getContext('2d', { alpha: false, desynchronized: true })!
+
+/** Yakalama kareyi ekran kartında verdiyse (RGB) kendi kopyamız alınır: Chromium o belleği sonraki karelerde
+ *  yeniden kullanır, ayrıca renk bilgisi boş geldiği için kart kodlayıcısı koyu renkleri ezer. */
+function own(f: VideoFrame): VideoFrame {
+  if (!f.format || !/^(BGR|RGB)/.test(f.format)) return f
+  const { displayWidth: w, displayHeight: h, timestamp } = f
+  if (copy.width !== w || copy.height !== h) {
+    copy.width = w
+    copy.height = h
+  }
+  copier.drawImage(f, 0, 0, w, h)
+  f.close()
+  return new VideoFrame(copy, { timestamp, alpha: 'discard' })
+}
+
 async function run() {
   carrier = start.writable.getWriter()
   const frames = start.readable.getReader()
   for (;;) {
-    const { value: f, done } = await frames.read()
+    const { value, done } = await frames.read()
     if (done || dead) {
-      f?.close()
+      value?.close()
       fatal('Görüntü kaynağı bitti') // ana kısım takılı olsa da ses ve son kare burada kesilir
       return
     }
+    const texture = value.format !== 'I420'
+    const f = own(value)
     if (!encoder) {
       source = { w: f.displayWidth, h: f.displayHeight, at: now() }
       const size = fitSize(source.w, source.h, start.height)
       await openEncoder(f, size.width, size.height)
-      scope.postMessage({ t: 'ready', codec: config.codec })
+      scope.postMessage({ t: 'ready', codec: config.codec, texture })
     }
     stampBase = f.timestamp - now() * 1000
     last?.close()

@@ -8,6 +8,20 @@ import { fitSize } from './frame-size'
  *  doğrulanamadı (hiç gönderilmez); paylaşım sırasında kesildi. */
 export type AudioNote = 'on' | 'off' | 'unsafe' | 'ended'
 
+/** Yakalama açıldı ama hiç kare vermedi: hızlı yakalama bu bilgisayarda çalışmıyor olabilir (§5.3). */
+export class NoFrames extends Error {}
+
+/** Tek boş yakalama kanıt değildir (seçilen pencere o anda kapanmış olabilir): arka arkaya iki kez aranır. */
+export class FrameWatch {
+  private misses = 0
+
+  /** Her yakalama denemesinden sonra; yöntem bu bilgisayarda çalışmıyorsa `true`. */
+  broken(frames: boolean): boolean {
+    this.misses = frames ? 0 : this.misses + 1
+    return this.misses >= 2
+  }
+}
+
 export interface Captured {
   source: Source
   audio: AudioNote
@@ -59,7 +73,7 @@ async function accept(stream: MediaStream, q: Quality, wanted: boolean, onEnded:
         await video.applyConstraints({ width: { max: size.width }, height: { max: size.height }, frameRate: { max: q.fps } }).catch(() => undefined)
       }
     }
-    if (video.readyState !== 'live') throw new Error('Yakalama hemen bitti')
+    if (video.readyState !== 'live') throw new NoFrames('Yakalama hemen bitti')
     return { source: { video, audio: sound, stop }, audio: note }
   } catch (e) {
     stop()

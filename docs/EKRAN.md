@@ -271,6 +271,13 @@ Amaç genel bir hız ölçümü değil, **bu odaya güvenle ne kadar gönderileb
 - Oyun açıkken yapılan ölçüm düşük çıkar. Kapalı kalan ayar varsa test sonraki paylaşımlarda, en az bir saat arayla ve toplam en çok dört kez yinelenir. Yük yalnızca düşürebildiği için sonuçlar birleştirilir: bir kez yeten ayar açık kalır, bir kez çalışan ekran kartı işlemciye yeğlenir.
 - Paylaşım sırasında ekran 10 sn aralıksız hareketliyken kodlanan kare hedefin %80'inin altındaysa paylaşana daha düşük ayar önerilir (`pace.ts`); %90'a dönünce ya da izleyen kalmayınca öneri silinir. Yalnızca bilgi verir. Sınırı: kare hızı düşük bir içerik (ör. 24 karelik film) yavaş yakalamadan ayırt edilemez, metin bu yüzden "olabilir" der.
 
+**Yakalama hızı (2026-12-24, oyun açıkken RTX 5090, 4K ekran):** iki ayrı nedenle hedefin ~%75'inde kalıyordu.
+
+- **Pencere arkadayken kaba zamanlayıcı:** Windows 11, küçültülmüş ya da örtülmüş programın zamanlayıcısını 15,6 ms'ye çeker; Chromium ekranı bu zamanlayıcıyla yakalar. `timers.rs`, WebView2 tarayıcı süreci için bunu kapatır. Gerçek uygulama küçültülmüşken 1080p30: 21,5 → 29.
+- **İşlemciye kopyalama:** Chromium yakalamaya sürenin en çok yarısını ayırır; kare başına ~12 ms süren kopya 60'ı ~40'a düşürüyordu. `WebRtcAllowWgcUsingTexture` özelliği kareyi ekran kartında tutar: 1080p60 ve 1440p60'ta 57 (60 değil: bekleme tam ms'ye yuvarlanıyor). Bu kare hemen kopyalanır (`own`): Chromium belleği yeniden kullanıyor ve kart kodlayıcısı koyu renkleri eziyordu.
+- **Taşıyıcının renk etiketi** kodlanan görüntününkiyle aynı olmalıdır; izleyen onu gerçek görüntüye uygular.
+- **Geri dönüş:** ekran kartı kullanılamayan bilgisayarda bu yol hiç kare vermez, Chromium kendisi eski yola dönmez. Arka arkaya iki deneme ilk kare gelmeden biterse `screen.slow` saklanır, kullanıcıdan uygulamayı yeniden açması istenir ve özellik sonraki açılışta verilmez. Ayarlar'daki "Yeniden ölç" bunu da sıfırlar (yeniden açılışta geçerli olur).
+
 ### 5.4 Hat yetişmeyince
 
 İki ayrı düzen vardır: sesi hemen koruyan **hızlı koruma** ve kullanıcıya görünen **karar**.
@@ -449,7 +456,7 @@ src/ui/ScreenBar.svelte (şerit), ScreenAudio.svelte (izlenen ses)              
 | # | Risk | Ne yapılır |
 |---|---|---|
 | S1 | Kullanıcı seçicide ses anahtarını açmayı unutur | "Ses paylaşılmıyor" uyarısı ve yeniden seçme düğmesi |
-| S2 | Uygulama küçülünce ya da oyun öndeyken yakalama/kodlama yavaşlar | Küçültülmüşken 5 dk temiz; oyun açıkken E4'te ölçülür |
+| S2 | Uygulama küçülünce ya da oyun öndeyken yakalama/kodlama yavaşlar | Oldu ve düzeltildi (§5.3 yakalama hızı); başka bilgisayarlarda denenecek |
 | S3 | Özel tam ekran oyunlar siyah görünür | Kılavuzda "kenarlıksız pencere" önerilir |
 | S4 | WebView2 güncellemesi taşıyıcı yöntemini bozar | Her sürümde kendini sınar; bozulursa yalnızca ekran paylaşımı kapanır (§4.4) |
 | S5 | Kodlama sessizce işlemciye düşer, oyun kasar | Profil zorunlu, ekran kartı isteği, hız testi (§4.3) |

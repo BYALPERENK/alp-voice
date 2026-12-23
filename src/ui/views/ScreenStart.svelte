@@ -37,6 +37,7 @@
 </script>
 
 <Dialog title="Ekran paylaş" width={480} onclose={cancel}>
+  {#if screenShare.restart}<p class="warn small">Hızlı ekran yakalama bu bilgisayarda çalışmadı. Uygulamayı kapatıp yeniden aç; sonraki paylaşımda öbür yöntem kullanılır.</p>{/if}
   {#if share.phase === 'off'}
     <p>{SHARE_END[share.ended] || 'Paylaşım başlatılamadı.'}</p>
     <div class="buttons">
@@ -73,7 +74,7 @@
       <p class="muted small">Bilgisayarındaki öbür sesler de gider: müzik, bildirimler, başka görüşmeler. Açılan pencerede "Sistem sesiyle paylaş" anahtarını da aç. Kulaklık önerilir.</p>
     {/if}
     {#if share.software}<p class="warn small">Ekran kartın kullanılamıyor, işlemci kullanılacak; oyunda yavaşlama olabilir.</p>{/if}
-    {#if share.pickFailed}<p class="warn small">Ekran seçilmedi ya da açılamadı. Yeniden seçebilirsin.</p>{/if}
+    {#if share.pickFailed && !screenShare.restart}<p class="warn small">Ekran seçilmedi ya da açılamadı. Yeniden seçebilirsin.</p>{/if}
     <p class="muted small">Odadakiler ve sonradan katılanlar izleyebilir.</p>
     <div class="buttons">
       <button class="btn" onclick={cancel}>Vazgeç</button>

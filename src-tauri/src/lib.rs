@@ -3,6 +3,7 @@ mod datadir;
 mod ptt;
 mod settings;
 mod syswatch;
+mod timers;
 mod winmsg;
 
 // Not: `on_window_event` kapanışta pencere boyutunu kaydeder; arayüz kendi
@@ -15,6 +16,14 @@ use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 /// Koyu tema zemin rengi: pencere açılırken beyaz parlama olmasın.
 const BG: Color = Color(11, 19, 32, 255);
+
+/// wry'nin kendi varsayılanları; argüman verilince wry onları eklemez. `FAST_CAPTURE` yakalanan
+/// ekranı ekran kartında tutar: işlemciye kopyalanınca oyun açıkken 60 kare/sn 40'ta kalıyordu
+/// (docs/EKRAN.md §5.3). Bu WebView2'de yoksa Chromium yok sayar. Ekran kartı kullanılamıyorsa hiç
+/// kare gelmez; arayüz bunu görünce `screen.slow` yazar ve sonraki açılışta eklenmez.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --autoplay-policy=no-user-gesture-required";
+const FAST_CAPTURE: &str = " --enable-features=WebRtcAllowWgcUsingTexture";
 
 /// Arayüz açılmadan önceki ölümcül hatalar için yerel mesaj kutusu.
 pub fn fatal(text: &str) {
@@ -147,6 +156,7 @@ pub fn run() {
     let account_dir = data.root.clone();
     let account_temporary = data.temporary;
     let save_dir = settings::target(&data.root, data.temporary);
+    let slow_capture = save_dir.as_deref().and_then(settings::load).is_some_and(|s| s["screen"]["slow"] == true);
     let win_state = save_dir.as_deref().map(settings::load_window).unwrap_or_default();
 
     let app = tauri::Builder::default()
@@ -231,14 +241,14 @@ pub fn run() {
                         _ => PermissionResponse::Deny,
                     }
                 });
+            let args = format!("{BROWSER_ARGS}{}", if slow_capture { "" } else { FAST_CAPTURE });
             // YALNIZCA TEST DERLEMESİ (`--features cdp`): sürüm exe'sinde bu kod yoktur. Gerçek
             // WebView2'yi uzaktan hata ayıklama portuyla açar (otomatik exe testleri için).
             #[cfg(feature = "cdp")]
-            let window = window.additional_browser_args(&format!(
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {}",
-                std::env::var("ALP_CDP_ARGS").unwrap_or_default()
-            ));
+            let args = format!("{args} {}", std::env::var("ALP_CDP_ARGS").unwrap_or_default());
+            let window = window.additional_browser_args(&args);
             let window = window.build()?;
+            timers::keep_precise(&window);
             if win_state.maximized {
                 let _ = window.maximize();
             }

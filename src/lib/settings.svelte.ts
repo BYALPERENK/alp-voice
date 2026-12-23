@@ -51,7 +51,7 @@ export interface Settings {
    * katılma kipi (kapalıda oda arkadaşlara gösterilmez). docs/UYELIK.md §6.1, §7 */
   account: { connect: boolean; joinMode: JoinMode }
   /** Ekran paylaşımı: donanım testinin sonucu (bilgisayar başına bir kez, docs/EKRAN.md §5.3) */
-  screen: { hardware: HwResult | null }
+  screen: { hardware: HwResult | null; /** Hızlı yakalama çalışmadı; Rust açılışta okur (lib.rs) */ slow: boolean }
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -67,7 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   vad: { thresholdDb: VAD_DEFAULT_DB },
   // Kullanıcı kararı (2026-12-21): arkadaşlar doğrudan katılabilir.
   account: { connect: true, joinMode: 'open' },
-  screen: { hardware: null },
+  screen: { hardware: null, slow: false },
 }
 
 const str = (x: unknown, max: number): string | null => (typeof x === 'string' && x.length <= max ? x : null)
@@ -82,6 +82,11 @@ function accountSettings(x: unknown): Settings['account'] {
   const o = typeof x === 'object' && x !== null ? (x as Record<string, unknown>) : {}
   const m = o.joinMode
   return { connect: o.connect !== false, joinMode: m === 'ask' || m === 'closed' ? m : 'open' }
+}
+
+function screenSettings(x: unknown): Settings['screen'] {
+  const o = typeof x === 'object' && x !== null ? (x as Record<string, unknown>) : {}
+  return { hardware: parseHwResult(o.hardware), slow: o.slow === true }
 }
 
 export function validateSettings(x: unknown): Settings {
@@ -102,7 +107,7 @@ export function validateSettings(x: unknown): Settings {
     noise: noiseMode(o.noise, d.noise),
     vad: { thresholdDb: vadDb((o.vad as Record<string, unknown> | undefined)?.thresholdDb, d.vad.thresholdDb) },
     account: accountSettings(o.account),
-    screen: { hardware: parseHwResult((o.screen as Record<string, unknown> | undefined | null)?.hardware) },
+    screen: screenSettings(o.screen),
   }
 }
 

@@ -24,7 +24,8 @@ export type ToEncoder =
   | { t: 'sent'; id: number; bytes: number }
 
 export type FromEncoder =
-  | { t: 'ready'; codec: string }
+  /** `texture`: yakalanan kare ekran kartında kaldı (hızlı yol) */
+  | { t: 'ready'; codec: string; texture: boolean }
   | { t: 'error'; message: string }
   /** `src`, `bytes`: kodlanan toplam kare ve bayt; `low`: seçilen hıza yetişilemiyorsa ulaşılan kare hızı;
    *  `links`: izleyen başına sıkışıklık */

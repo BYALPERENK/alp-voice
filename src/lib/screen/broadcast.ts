@@ -37,6 +37,7 @@ export class Cast implements Broadcast {
   private nextId = 1
   private stopped = false
   codec = ''
+  texture = false
   lowFps: number | null = null
   /** Ana saat − işçi saati; mesaj yolda beklediği için gerçeğin hep üstünde (ya da eşit) kalır: yetki
    *  işçide geç değil, en çok birkaç ms erken biter. */
@@ -86,7 +87,10 @@ export class Cast implements Broadcast {
 
   private onMessage(m: FromEncoder) {
     if (this.stopped) return
-    if (m.t === 'ready') return this.ready(m.codec)
+    if (m.t === 'ready') {
+      this.texture = m.texture
+      return this.ready(m.codec)
+    }
     if (m.t === 'error') return this.end(m.message)
     this.lowFps = m.low
     const now = performance.now()

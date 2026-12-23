@@ -1,6 +1,7 @@
 // Donanım testinin ne zaman yinelendiği ve sonuçların birleşmesi (docs/EKRAN.md §5.3).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QUALITIES, type Quality } from './budget'
+import { FrameWatch } from './capture'
 import type { HwResult } from './hw-test'
 import { createMedia } from './media'
 
@@ -29,7 +30,7 @@ const SD: Quality = { height: 720, fps: 30 }
 const HD: Quality = { height: 1080, fps: 60 }
 let saved: HwResult | null
 const share = async () => {
-  const m = createMedia({ load: () => saved, save: (r) => (saved = r), onStream() {}, onAudio() {}, onTest() {}, log() {} })
+  const m = createMedia({ load: () => saved, save: (r) => (saved = r), onStream() {}, onAudio() {}, onFrames() {}, onTest() {}, log() {} })
   const r = await m.measure({ sid: 's', targets: [], send: () => true, signal: new AbortController().signal })
   return r.kind === 'ok' ? { software: r.software, usable: r.usable } : r.kind
 }
@@ -107,4 +108,9 @@ describe('donanım testinin yinelenmesi', () => {
     h.selfFails = true
     expect(await share()).toBe('unsupported')
   })
+})
+
+it('hızlı yakalama ancak arka arkaya iki boş denemeden sonra bozuk sayılır', () => {
+  const w = new FrameWatch()
+  expect([false, true, false, false].map((came) => w.broken(came))).toEqual([false, false, false, true])
 })
