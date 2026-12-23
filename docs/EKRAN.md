@@ -263,11 +263,12 @@ Amaç genel bir hız ölçümü değil, **bu odaya güvenle ne kadar gönderileb
 - **Sonuç o ana aittir, saklanmaz.** Paylaşım sürerken yinelenmez.
 - **Üç sonuç:** yeterli → ayarlar açılır. Yetersiz → "Yükleme hızın görüntü paylaşmaya yetmiyor", paylaşım açılmaz. Ölçülemedi → "Ölçülemedi, yeniden dene", paylaşım açılmaz. Ölçülmemiş hatta görüntü gönderilmez.
 
-### 5.3 Donanım testi: bilgisayar başına bir kez
+### 5.3 Donanım testi: bilgisayar başına bir kez, eksik çıkarsa birkaç kez
 
 - İlk paylaşımda birkaç saniye tek kodlayıcı en yüksek hızda çalıştırılır, saniyede işlenen piksel ölçülür. Bir ayar, ölçülen hızın **yarısına** sığıyorsa seçilebilir; öbür yarı oyuna ve diğer işlere bırakılır.
 - 1080p, 1440p ve 4K gerçekten açılıp denenir; birinin sonucu ötekine uydurulmaz. Ekran kartı mı işlemci mi kullanılacağı da burada belirlenir.
 - Sonuç veri klasöründe **ekran kartı adı ve WebView2 ana sürümüyle** saklanır. Klasör başka bilgisayara taşınırsa ya da WebView2 ana sürümü yenilenirse test yinelenir. Ayarlar'da "Yeniden ölç" vardır.
+- Oyun açıkken yapılan ölçüm düşük çıkar. Kapalı kalan ayar varsa test sonraki paylaşımlarda, en az bir saat arayla ve toplam en çok dört kez yinelenir. Yük yalnızca düşürebildiği için sonuçlar birleştirilir: bir kez yeten ayar açık kalır, bir kez çalışan ekran kartı işlemciye yeğlenir.
 - Paylaşım sırasında ekran 10 sn aralıksız hareketliyken kodlanan kare hedefin %80'inin altındaysa paylaşana daha düşük ayar önerilir (`pace.ts`); %90'a dönünce ya da izleyen kalmayınca öneri silinir. Yalnızca bilgi verir. Sınırı: kare hızı düşük bir içerik (ör. 24 karelik film) yavaş yakalamadan ayırt edilemez, metin bu yüzden "olabilir" der.
 
 ### 5.4 Hat yetişmeyince

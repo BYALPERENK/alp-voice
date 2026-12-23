@@ -5,7 +5,7 @@ import { Cast } from './broadcast'
 import { sameQuality, type Quality } from './budget'
 import { openCapture, type AudioNote } from './capture'
 import { fitsScreen } from './frame-size'
-import { machineId, runHwTest, type HwResult } from './hw-test'
+import { machineId, mergeHw, retryDue, runHwTest, type HwResult } from './hw-test'
 import { LineTest, ProbeReceiver } from './line-test'
 import { HEIGHTS } from './messages'
 import type { Broadcast, MediaPort } from './ports'
@@ -39,19 +39,30 @@ export function createMedia(d: MediaDeps): MediaPort {
   async function hardware(signal: AbortSignal): Promise<HwResult | null> {
     const { machine, version } = await machineId()
     if (signal.aborted) return null
-    const old = d.load()
-    if (old?.machine === machine && old.tested === version) return old
+    const saved = d.load()
+    const old = saved?.machine === machine ? saved : null
+    const again = !old || retryDue(old, Date.now())
+    if (old?.tested === version && !again) return old
     d.onTest('hardware')
-    const measured = old?.machine === machine ? old : await runHwTest(signal)
-    if (signal.aborted) return null
-    const r: HwResult = { machine, tested: version, software: measured.software, usable: measured.usable }
+    let r: HwResult = { ...(old ?? { machine, software: true, usable: [], runs: 0, at: 0 }), tested: version }
+    if (again) {
+      const m = await runHwTest(signal)
+      if (signal.aborted) return null
+      r = { ...r, ...(old ? mergeHw(old, m) : m), runs: r.runs + 1, at: Date.now() }
+    }
     d.log(`Ekran paylaşımı donanım testi: ${r.software ? 'işlemciyle' : 'ekran kartı istenerek'}, ${r.usable.map((q) => `${q.height}p${q.fps}`).join(' ') || 'uygun ayar yok'}`)
     if (r.usable.length === 0) return r
+    if (old?.tested === version && old.software === r.software) {
+      d.save(r) // aynı kodlayıcı bu sürümde zaten sınandı
+      return r
+    }
     try {
       await selfTest(r.usable.find((q) => sameQuality(q, { height: 720, fps: 30 })) ?? r.usable[0], r.software, signal)
     } catch (e) {
-      if (!signal.aborted) d.log(`Ekran paylaşımı bu WebView2 sürümünde sınanamadı: ${text(e)}`, 'error')
-      return null
+      if (signal.aborted) return null
+      d.log(`Ekran paylaşımı bu WebView2 sürümünde sınanamadı: ${text(e)}`, 'error')
+      if (old?.tested !== version) return null
+      r = { ...old, runs: r.runs, at: r.at } // yeni ölçümün kodlayıcısı olmadı; eskisi zaten sınanmıştı
     }
     d.save(r)
     return r

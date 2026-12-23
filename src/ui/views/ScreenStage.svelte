@@ -35,7 +35,10 @@
   }
 </script>
 
-<svelte:document onfullscreenchange={() => ((full = document.fullscreenElement === stage), moved())} />
+<svelte:document
+  onfullscreenchange={() => ((full = document.fullscreenElement === stage), moved())}
+  onkeydown={(e) => full && e.key === 'Escape' && toggleFull()}
+/>
 
 {#if watch.phase === 'off' && WATCH_END[watch.ended]}
   <div class="banner info" role="status">

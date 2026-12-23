@@ -82,7 +82,7 @@
   {:else}
     <p class="wait">
       <span class="spinner"></span>
-      {share.phase === 'asking' ? 'Oda sahibine soruluyor…' : share.phase === 'starting' ? 'Paylaşım başlatılıyor…' : screenShare.test === 'hardware' ? 'Bilgisayarın ölçülüyor (yalnızca bir kez)…' : 'İnternetin ölçülüyor…'}
+      {share.phase === 'asking' ? 'Oda sahibine soruluyor…' : share.phase === 'starting' ? 'Paylaşım başlatılıyor…' : screenShare.test === 'hardware' ? 'Bilgisayarın ölçülüyor…' : 'İnternetin ölçülüyor…'}
     </p>
     <div class="buttons"><button class="btn" onclick={cancel}>Vazgeç</button></div>
   {/if}

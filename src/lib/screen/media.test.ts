@@ -593,9 +593,10 @@ describe('donanım testi', () => {
     }
   })
   it('saklanan sonuç doğrulanır', () => {
-    const ok: HwResult = { machine: 'Kart | 159', tested: '159.0.1.2', software: false, usable: [{ height: 1080, fps: 30 }] }
+    const ok: HwResult = { machine: 'Kart | 159', tested: '159.0.1.2', software: false, usable: [{ height: 1080, fps: 30 }], runs: 2, at: 5 }
+    expect(parseHwResult({ ...ok, runs: undefined, at: undefined })).toEqual({ ...ok, runs: 1, at: 0 })
     expect(parseHwResult(JSON.parse(JSON.stringify(ok)))).toEqual(ok)
-    for (const bad of [null, 5, {}, { ...ok, machine: 1 }, { ...ok, software: 'x' }, { ...ok, usable: [{ height: 999, fps: 30 }] }, { ...ok, usable: [null] }, { ...ok, usable: 'x' }]) {
+    for (const bad of [null, 5, {}, { ...ok, machine: 1 }, { ...ok, software: 'x' }, { ...ok, usable: [{ height: 999, fps: 30 }] }, { ...ok, usable: [null] }, { ...ok, usable: 'x' }, { ...ok, runs: 'x' }, { ...ok, at: null }]) {
       expect(parseHwResult(bad)).toBeNull()
     }
   })

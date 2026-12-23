@@ -1,4 +1,4 @@
-// Donanım testi: bilgisayar başına bir kez (docs/EKRAN.md §5.3). Hangi ayarların seçilebileceğini ve
+// Donanım testi: bilgisayar başına bir kez, eksik çıkarsa birkaç kez (docs/EKRAN.md §5.3). Hangi ayarların seçilebileceğini ve
 // ekran kartının mı işlemcinin mi kodlayacağını belirler. Sonuç ayar dosyasında saklanır.
 
 import { QUALITIES, encoderChoices, realMbps, sameQuality, type EncoderChoice, type Quality } from './budget'
@@ -13,16 +13,35 @@ export interface HwResult {
   tested: string
   software: boolean
   usable: Quality[]
+  /** Kaç kez ölçüldü ve en son ne zaman (Date.now) */
+  runs: number
+  at: number
+}
+
+const MAX_RUNS = 4
+const RETRY_MS = 60 * 60_000
+
+/** Oyun açıkken yapılan ölçüm düşük çıkar. Kapalı kalan ayar varsa sonraki paylaşımlarda, en az bir saat
+ *  arayla birkaç kez daha ölçülür. */
+export const retryDue = (r: HwResult, now: number): boolean =>
+  r.runs < MAX_RUNS && Math.abs(now - r.at) >= RETRY_MS && r.usable.length < QUALITIES.length
+
+/** Yük ölçümü yalnızca düşürebilir: aynı kodlayıcıda bir kez yeten ayar açık kalır, bir kez çalışan ekran
+ *  kartı işlemciye yeğlenir. */
+export function mergeHw(a: Measured, b: Measured): Measured {
+  if (a.software !== b.software) return { software: false, usable: (a.software ? b : a).usable }
+  return { software: a.software, usable: QUALITIES.filter((q) => [...a.usable, ...b.usable].some((u) => sameQuality(u, q))) }
 }
 
 /** Bir ayar, ölçülen hızın yarısına sığıyorsa seçilebilir: öbür yarı oyuna ve diğer işlere kalır. */
 const SHARE = 0.5
 const JOB_MS = 6_000
 
+type Measured = Pick<HwResult, 'software' | 'usable'>
 export type Measure = (j: HwJob) => Promise<number>
 
 /** `measure` saniyede kodlanan kareyi verir (çalışmıyorsa 0). Her çözünürlük ayrı ölçülür. */
-export async function testEncoders(measure: Measure): Promise<Pick<HwResult, 'software' | 'usable'>> {
+export async function testEncoders(measure: Measure): Promise<Measured> {
   const run = async (hardware: boolean): Promise<Quality[]> => {
     const usable: Quality[] = []
     for (const height of HEIGHTS) {
@@ -45,7 +64,7 @@ export async function testEncoders(measure: Measure): Promise<Pick<HwResult, 'so
 const job = (q: Quality, choice: EncoderChoice): HwJob => ({ width: (q.height * 16) / 9, height: q.height, bitrate: realMbps(q) * 1e6, choice })
 
 /** Gerçek ölçüm, ayrı bir işçide. */
-export async function runHwTest(signal: AbortSignal): Promise<Pick<HwResult, 'software' | 'usable'>> {
+export async function runHwTest(signal: AbortSignal): Promise<Measured> {
   let w: Worker | null = null
   const stop = () => {
     w?.terminate()
@@ -75,12 +94,13 @@ export async function runHwTest(signal: AbortSignal): Promise<Pick<HwResult, 'so
 /** Ayar dosyasından; bozuksa `null` (test yinelenir). */
 export function parseHwResult(x: unknown): HwResult | null {
   if (typeof x !== 'object' || x === null) return null
-  const { machine, tested, software, usable } = x as Record<string, unknown>
+  const { machine, tested, software, usable, runs = 1, at = 0 } = x as Record<string, unknown>
   if (typeof machine !== 'string' || machine.length > 300 || typeof tested !== 'string' || tested.length > 50) return null
   if (typeof software !== 'boolean' || !Array.isArray(usable) || usable.length > QUALITIES.length) return null
+  if (!Number.isSafeInteger(runs) || !Number.isFinite(at)) return null
   const list = usable.map((u: { height?: unknown; fps?: unknown } | null) => ({ height: u?.height as Height, fps: u?.fps as Fps }))
   if (!list.every((q) => HEIGHTS.includes(q.height) && RATES.includes(q.fps))) return null
-  return { machine, tested, software, usable: QUALITIES.filter((q) => list.some((u) => sameQuality(u, q))) }
+  return { machine, tested, software, usable: QUALITIES.filter((q) => list.some((u) => sameQuality(u, q))), runs: runs as number, at: at as number }
 }
 
 /** Ekran kartı adı ve WebView2 sürümü. */
