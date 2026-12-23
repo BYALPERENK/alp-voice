@@ -91,33 +91,44 @@ export class RemotePlayer {
 }
 
 /** Seçili çıkışa kısa bir deneme sesi çalar. */
-export const playTestTone = (sinkId: string): Promise<void> => playTone(sinkId, 660, 0.12, 0.6)
+export const playTestTone = (sinkId: string): Promise<void> => playTone(sinkId, [660], 0.12, 0.6)
 /** Biri ekranını izlemeye başladı: uygulama küçültülmüşken de fark edilsin. `ok`: çıkış hazır olunca
  *  yeniden sorulur (bu arada sağırlaştırılmış ya da aygıt değişmiş olabilir). */
-export const playViewerTone = (sinkId: string, ok: () => boolean): Promise<void> => playTone(sinkId, 880, 0.06, 0.25, ok)
+export const playViewerTone = (sinkId: string, ok: () => boolean): Promise<void> => playTone(sinkId, [880], 0.06, 0.25, ok)
+/** Biri odaya girdi (yükselen iki nota) ya da çıktı (alçalan iki nota). `ok`: yukarıdaki gibi. */
+export const playRoomTone = (sinkId: string, kind: 'join' | 'leave', ok: () => boolean): Promise<void> =>
+  playTone(sinkId, kind === 'join' ? [523, 784] : [784, 523], 0.07, 0.16, ok)
 
-async function playTone(sinkId: string, hz: number, level: number, secs: number, ok = () => true): Promise<void> {
+/** Notaları sırayla çalar; `secs`: bir notanın süresi. */
+async function playTone(sinkId: string, notes: readonly number[], level: number, secs: number, ok = () => true): Promise<void> {
   const ctx = new AudioContext()
+  const el = new Audio()
   try {
     const osc = ctx.createOscillator()
-    osc.frequency.value = hz
     const g = ctx.createGain()
-    g.gain.setValueAtTime(0, ctx.currentTime)
-    g.gain.linearRampToValueAtTime(level, ctx.currentTime + 0.03)
-    g.gain.linearRampToValueAtTime(0, ctx.currentTime + secs)
+    g.gain.value = 0
     const dest = ctx.createMediaStreamDestination()
     osc.connect(g).connect(dest)
-    const el = new Audio()
     el.srcObject = dest.stream
     if (sinkArg(sinkId)) await el.setSinkId(sinkArg(sinkId))
     if (!ok()) return
-    osc.start()
     await el.play()
-    await new Promise((r) => setTimeout(r, secs * 1000 + 50))
+    if (!ok()) return
+    // Zamanlar çıkış hazır olduktan sonra verilir: aygıt geç açılırsa sesin başı yutulmasın.
+    const t0 = ctx.currentTime + 0.02
+    notes.forEach((hz, i) => {
+      const t = t0 + i * secs
+      osc.frequency.setValueAtTime(hz, t)
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(level, t + 0.03)
+      g.gain.linearRampToValueAtTime(0, t + secs)
+    })
+    osc.start(t0)
+    await new Promise((r) => setTimeout(r, notes.length * secs * 1000 + 70))
     osc.stop()
+  } finally {
     el.pause()
     el.srcObject = null
-  } finally {
     await ctx.close()
   }
 }

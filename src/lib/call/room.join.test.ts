@@ -138,6 +138,8 @@ vi.mock('../audio/mic', () => {
 })
 
 vi.mock('../audio/player', () => ({
+  playRoomTone: async () => undefined,
+  playViewerTone: async () => undefined,
   LevelMeter: class {
     level() {
       return 0

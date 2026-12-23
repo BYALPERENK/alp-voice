@@ -154,6 +154,55 @@ test('odayı kapatma: herkes bilgilendirilir', async ({ browser }) => {
   await until(mert, (s) => s.phase === 'ended' && s.notice.includes('kapattı'), 'oda kapandı bildirimi', 10_000)
 })
 
+test('giriş ve çıkış sesi: odadakiler duyar; giren kendi girişini, sağırlaştıran hiçbir şeyi duymaz', async ({ browser }) => {
+  const alp = await newUser(browser, 'Alp')
+  const mert = await newUser(browser, 'Mert')
+  const deniz = await newUser(browser, 'Deniz')
+  users = [alp, mert, deniz]
+  // Çalınan notaların ilki sesin türünü verir: 523 giriş, 784 çıkış.
+  for (const u of users) {
+    await u.page.evaluate(() => {
+      const w = window as unknown as { __notes: number[] }
+      w.__notes = []
+      const start = OscillatorNode.prototype.start
+      const set = AudioParam.prototype.setValueAtTime
+      const first = new WeakMap<AudioParam, number>()
+      AudioParam.prototype.setValueAtTime = function (v, t) {
+        if (!first.has(this)) first.set(this, v)
+        return set.call(this, v, t)
+      }
+      OscillatorNode.prototype.start = function (t) {
+        w.__notes.push(first.get(this.frequency) ?? 0)
+        start.call(this, t)
+      }
+    })
+  }
+  const heard = (u: (typeof users)[number], notes: number[]) =>
+    expect.poll(() => u.page.evaluate(() => (window as unknown as { __notes: number[] }).__notes), { message: u.nick, timeout: 25_000 }).toEqual(notes)
+
+  await createRoom(alp)
+  await addToRoom(alp, mert, 2)
+  await heard(alp, [523])
+  await alp.page.waitForTimeout(600) // 500 ms içindeki aynı tür sesler birleşir
+  await addToRoom(alp, deniz, 3)
+  await heard(alp, [523, 523])
+  await heard(mert, [523])
+  await heard(deniz, [])
+
+  await mert.page.getByRole('button', { name: 'Sağırlaştır' }).click()
+  await deniz.page.getByRole('button', { name: 'Ayrıl' }).click()
+  await heard(alp, [523, 523, 784])
+  await until(mert, (s) => s.members.length === 1, 'Deniz listeden çıktı', 10_000)
+  await heard(mert, [523])
+
+  // Oda kapanınca kalan da duyar.
+  await mert.page.getByRole('button', { name: 'Sağırlaştır' }).click()
+  await alp.page.getByRole('button', { name: 'Ayrıl' }).click()
+  await alp.page.getByRole('button', { name: 'Odayı kapat' }).click()
+  await heard(mert, [523, 784])
+  await heard(alp, [523, 523, 784])
+})
+
 test('host aniden kapanırsa oda diğerleri için kapanır', async ({ browser }) => {
   const alp = await newUser(browser, 'Alp')
   const mert = await newUser(browser, 'Mert')

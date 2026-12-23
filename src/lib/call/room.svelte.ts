@@ -23,7 +23,7 @@ import type { Friend, JoinMode, JoinNotice } from '../account/types'
 import { devices, micErrorText } from '../audio/devices.svelte'
 import { AI_MODEL, MODEL_NAMES, MicChain, resetNoiseFailures } from '../audio/mic'
 import { resetVadLevel, setVadLevel } from '../audio/vad.svelte'
-import { LevelMeter, RemotePlayer, playViewerTone } from '../audio/player'
+import { LevelMeter, RemotePlayer, playRoomTone, playViewerTone } from '../audio/player'
 import { ptt, startPtt, stopPtt } from '../audio/ptt.svelte'
 import { INVITE_TTL_MS, InviteError, decodeInvite, encodeInvite, newInviteId, type InvitePayload } from '../invite/codec'
 import { errText, log } from '../log.svelte'
@@ -563,6 +563,7 @@ function onLinkEnd(id: number, l: Link, reason: PeerEnd) {
     removeMember(id)
     log(`${nick} ${reason === 'bye' ? 'odadan ayrıldı' : 'ile bağlantı koptu; odadan çıkarıldı'}`)
     announce(reason === 'bye' ? `${nick} odadan ayrıldı.` : `${nick} ile bağlantı koptu. Tekrar katılması için yeni bir davet gönder.`)
+    notifyTone('leave')
     broadcastMembers()
     return
   }
@@ -715,6 +716,7 @@ function onMessage(ref: { id: number }, l: Link, m: ControlMessage) {
         if (m.id === room.selfId) endRoom('Oda sahibi seni odadan çıkardı.', 'info')
         else if (member(m.id)) {
           announce(`${nickOf(m.id)} odadan çıkarıldı.`)
+          notifyTone('leave')
           removeMember(m.id)
         }
         return
@@ -956,6 +958,7 @@ function completeAdmit(l: Link, key: string, nickRaw: string) {
   l.peer.send(stateMsg())
   log(`${nick} odaya katıldı${fj ? ' (arkadaş listesinden)' : ''}`)
   announce(`${nick} odaya katıldı.`)
+  notifyTone('join')
   broadcastMembers()
 }
 
@@ -1121,12 +1124,18 @@ function applyMembers(list: MemberInfo[], host: number, epoch: number, notify = 
   for (const m of [...room.members]) {
     if (ids.has(m.id)) continue
     // Nedeni (ayrılma ya da kopma) yalnızca host bilir; liste taşımaz.
-    if (notify) announce(`${m.nick} odadan ayrıldı.`)
+    if (notify) {
+      announce(`${m.nick} odadan ayrıldı.`)
+      notifyTone('leave')
+    }
     removeMember(m.id)
   }
   for (const info of list) {
     if (info.id === room.selfId) continue
-    if (notify && !member(info.id)) announce(`${info.nick} odaya katıldı.`)
+    if (notify && !member(info.id)) {
+      announce(`${info.nick} odaya katıldı.`)
+      notifyTone('join')
+    }
     addMember(info)
     // Mesh: kimliği küçük olan teklif gönderir. Host ile bağlantı zaten var.
     if (info.id !== host && room.selfId < info.id && !links.has(info.id)) void startMeshOffer(info.id)
@@ -1314,7 +1323,11 @@ function onHostChanged(newHost: number, epoch: number, next: number) {
   }
   // Eski host'un ayrılması (bye) üye listesinden çıkarılmasıyla sonuçlanır; liste o zaman da yayınlanır.
   const oldLink = links.get(old)
-  if (!oldLink || !oldLink.peer.isConnected) removeMember(old)
+  if (member(old) && !oldLink?.peer.isConnected) {
+    announce(`${nickOf(old)} odadan ayrıldı.`)
+    notifyTone('leave')
+    removeMember(old)
+  }
   broadcastMembers()
 }
 
@@ -1425,15 +1438,18 @@ async function endForSleep(msg: string): Promise<void> {
   peers.forEach((p) => p.close())
 }
 
-let toneAt = -Infinity
-/** Sağırlaştırılmışken ve çıkış aygıtı sorunluyken hiçbir ses çalınmaz; art arda gelenler birleşir. */
-function viewerTone() {
+/** Aynı türden art arda gelen bildirimler bu sürede tek ses olur. */
+const TONE_GAP_MS = { viewer: 2_000, join: 500, leave: 500 }
+type Tone = keyof typeof TONE_GAP_MS
+const toneAt = new Map<Tone, number>()
+/** Sağırlaştırılmışken ve çıkış aygıtı sorunluyken hiçbir ses çalınmaz. */
+function notifyTone(kind: Tone) {
   const t = performance.now()
   const sink = settings.output.id
   const ok = () => !room.deafened && !room.outputFailed && !devices.outputMissing && settings.output.id === sink
-  if (!ok() || t - toneAt < 2_000) return
-  toneAt = t
-  playViewerTone(sink, ok).catch((e) => log(`Bildirim sesi çalınamadı: ${errText(e)}`, 'warn'))
+  if (!ok() || t - (toneAt.get(kind) ?? -Infinity) < TONE_GAP_MS[kind]) return
+  toneAt.set(kind, t)
+  ;(kind === 'viewer' ? playViewerTone(sink, ok) : playRoomTone(sink, kind, ok)).catch((e) => log(`Bildirim sesi çalınamadı: ${errText(e)}`, 'warn'))
 }
 
 const infoTimers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -1469,6 +1485,7 @@ export function dismissInfo(id: number): void {
 }
 
 function endRoom(message: string, kind: 'info' | 'error') {
+  if (room.phase === 'in-room') notifyTone('leave') // oda ben istemeden kapandı
   teardown()
   room.phase = 'ended'
   if (kind === 'info') room.notice = message
@@ -2180,7 +2197,7 @@ export function initRoom(): () => void {
     (n) => {
       if (n.kind === 'viewer-joined') {
         announce(`${nickOf(n.id)} ekranını izliyor.`)
-        viewerTone()
+        notifyTone('viewer')
       } else announce(`${nickOf(n.id)} artık ekranını izlemiyor: ${n.why === 'decode' ? 'bilgisayarı yetişmiyor' : n.why === 'slow' ? 'bağlantısı yetişmiyor' : 'internetin bir kişiye daha yetmiyor'}.`)
     },
   )
