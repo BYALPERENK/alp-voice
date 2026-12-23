@@ -7,6 +7,7 @@ import { Fanout } from './fanout'
 import { fitSize, fitsScreen } from './frame-size'
 import { parseHwResult, runHwTest, testEncoders, type HwResult } from './hw-test'
 import { ProbeMeter } from './line-test'
+import { PaceWatch } from './pace'
 import { Pinger } from './ping'
 import { PROBE_BYTES, Ramp } from './ramp'
 import { OutageWatch } from './renew'
@@ -439,6 +440,83 @@ describe('ping', () => {
     expect(p.rtt(5_000).has(3)).toBe(false)
     p.gone(2)
     expect(p.rtt(5_000).size).toBe(0)
+  })
+})
+
+describe('kare hızına yetişme', () => {
+  /** `fps` kare/sn ile `ms` boyunca; `drop`: her kaçıncı kare kodlanamadı */
+  const run = (p: PaceWatch, from: number, ms: number, fps: number, drop = 0) => {
+    const n = Math.round((ms * fps) / 1000)
+    for (let i = 1; i <= n; i++) {
+      p.frame(from + (i * 1000) / fps)
+      if (!drop || i % drop !== 0) p.output(from + (i * 1000) / fps)
+    }
+    return from + ms
+  }
+  it('ekran 10 sn aralıksız hareketliyken hızın %80 altı bildirilir; yetişince silinir', () => {
+    const p = new PaceWatch(60)
+    let t = run(p, 0, 9_900, 35)
+    expect(p.low).toBeNull()
+    t = run(p, t, 500, 35)
+    expect(p.low).toBe(35)
+    t = run(p, t, 20_000, 51) // arada kalan hız uyarıyı yanıp söndürmez
+    expect(p.low).toBe(51)
+    t = run(p, t, 11_000, 60)
+    expect(p.low).toBeNull()
+    run(p, t, 20_000, 51)
+    expect(p.low).toBeNull()
+  })
+  it('kodlayıcıdan çıkmayan kareler sayılmaz', () => {
+    const p = new PaceWatch(30)
+    run(p, 0, 11_000, 30, 3)
+    expect(p.low).toBe(20)
+  })
+  it('duran, ara sıra değişen ya da yazı yazılan ekranda ve kimse izlemezken uyarı yok', () => {
+    const p = new PaceWatch(60)
+    let t = run(p, 0, 20_000, 1)
+    t = run(p, t, 20_000, 8)
+    for (let i = 0; i < 10; i++) t = run(p, t, 5_000, 35) + 600
+    expect(p.low).toBeNull()
+    for (let i = 0; i < 4; i++) {
+      t = run(p, t, 6_000, 35)
+      expect(p.low).toBeNull()
+      p.pause()
+    }
+  })
+  it('izleyen kalmayınca uyarı silinir', () => {
+    const p = new PaceWatch(60)
+    run(p, 0, 11_000, 35)
+    expect(p.low).toBe(35)
+    p.pause()
+    expect(p.low).toBeNull()
+  })
+  it('kısa takılmalar ölçümü baştan başlatmaz', () => {
+    const p = new PaceWatch(60)
+    let t = 0
+    for (let i = 0; i < 3; i++) t = run(p, t, 8_000, 30) + 300
+    expect(p.low).toBeLessThan(31)
+  })
+  it('yavaş değişen ekrandan tam hızlı harekete geçiş uyarı vermez', () => {
+    const p = new PaceWatch(60)
+    let t = run(p, 0, 20_000, 8)
+    for (let i = 0; i < 24; i++) {
+      t = run(p, t, 500, 60)
+      expect(p.low).toBeNull()
+    }
+  })
+  it('kodlayıcı neredeyse hiç yetişmiyorsa da bildirilir', () => {
+    const p = new PaceWatch(60)
+    for (let i = 1; i <= 660; i++) {
+      p.frame((i * 1000) / 60)
+      if (i % 12 === 0) p.output((i * 1000) / 60)
+    }
+    expect(p.low).toBe(5)
+  })
+  it('ekran durunca uyarı kaybolmaz', () => {
+    const p = new PaceWatch(60)
+    const t = run(p, 0, 11_000, 30)
+    run(p, t + 5_000, 5_000, 60)
+    expect(p.low).toBe(30)
   })
 })
 

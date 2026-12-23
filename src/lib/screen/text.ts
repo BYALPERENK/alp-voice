@@ -67,6 +67,10 @@ export const WATCH_WARN: Record<SlowWho, string> = {
 
 export const SHARE_WARN = { '': '', sharer: 'Yükleme hızın yetmiyor, kalite düşürülüyor.', link: 'Bağlantı yavaş, kalite düşürülüyor.' } as const
 
+/** Yalnızca ekran 10 sn aralıksız hareketliyken az kare gidince söylenir. */
+export const lowFpsText = (fps: number, q: Quality): string =>
+  `Saniyede yaklaşık ${fps} kare gidiyor (seçtiğin ${q.fps}); bilgisayarın yetişemiyor olabilir. Paylaşımı durdurup ${q.fps === 60 ? '30 fps' : 'daha düşük bir ayar'} seçebilirsin.`
+
 export const AUDIO_NOTE = {
   on: 'Bilgisayar sesi de gidiyor',
   off: 'Ses paylaşılmıyor',

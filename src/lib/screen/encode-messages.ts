@@ -2,7 +2,7 @@
 // `lease` işçinin saatiyle gönderilir (çeviri `broadcast.ts` içinde).
 
 import type { EncoderChoice } from './budget'
-import type { Height } from './messages'
+import type { Fps, Height } from './messages'
 
 export interface StartEncode {
   t: 'start'
@@ -10,6 +10,7 @@ export interface StartEncode {
   writable: WritableStream<VideoFrame>
   choices: EncoderChoice[]
   height: Height
+  fps: Fps
   bitrate: number
   lineBps: number
 }
@@ -25,5 +26,6 @@ export type ToEncoder =
 export type FromEncoder =
   | { t: 'ready'; codec: string }
   | { t: 'error'; message: string }
-  /** `src`, `bytes`: kodlanan toplam kare ve bayt; `links`: izleyen başına sıkışıklık */
-  | { t: 'status'; now: number; src: number; bytes: number; links: [id: number, congested: boolean][] }
+  /** `src`, `bytes`: kodlanan toplam kare ve bayt; `low`: seçilen hıza yetişilemiyorsa ulaşılan kare hızı;
+   *  `links`: izleyen başına sıkışıklık */
+  | { t: 'status'; now: number; src: number; bytes: number; low: number | null; links: [id: number, congested: boolean][] }

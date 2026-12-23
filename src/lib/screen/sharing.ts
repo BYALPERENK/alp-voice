@@ -117,6 +117,10 @@ export class Sharing {
     return this.cast?.audio ?? false
   }
 
+  get lowFps(): number | null {
+    return this.phase === 'live' ? (this.cast?.lowFps ?? null) : null
+  }
+
   /** Yakalama var ama onay taze değil: hiçbir şey gönderilmiyor. */
   get held(): boolean {
     return this.phase === 'live' && !this.fresh(this.ctx.now())

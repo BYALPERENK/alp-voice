@@ -37,6 +37,7 @@ export class Cast implements Broadcast {
   private nextId = 1
   private stopped = false
   codec = ''
+  lowFps: number | null = null
   /** Ana saat − işçi saati; mesaj yolda beklediği için gerçeğin hep üstünde (ya da eşit) kalır: yetki
    *  işçide geç değil, en çok birkaç ms erken biter. */
   private clockGap = Infinity
@@ -76,7 +77,7 @@ export class Cast implements Broadcast {
     const readable = trackFrames(source.video)
     const { writable } = this.carrier
     const choices = encoderChoices(quality).filter((c) => c.hardware !== software)
-    this.post({ t: 'start', readable, writable, choices, height: quality.height, bitrate: this.bitrate, lineBps: Math.max(1, lineMbps) * 1e6 }, [readable, writable])
+    this.post({ t: 'start', readable, writable, choices, height: quality.height, fps: quality.fps, bitrate: this.bitrate, lineBps: Math.max(1, lineMbps) * 1e6 }, [readable, writable])
   }
 
   private post(m: ToEncoder, transfer: Transferable[] = []) {
@@ -87,6 +88,7 @@ export class Cast implements Broadcast {
     if (this.stopped) return
     if (m.t === 'ready') return this.ready(m.codec)
     if (m.t === 'error') return this.end(m.message)
+    this.lowFps = m.low
     const now = performance.now()
     const gap = now - m.now
     if (gap < this.clockGap) {

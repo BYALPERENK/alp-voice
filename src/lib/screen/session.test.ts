@@ -109,6 +109,19 @@ describe('paylaşmaya başlama', () => {
     expect(net.n(2).view.share).toMatchObject({ phase: 'off', ended: 'stopped' })
   })
 
+  it('bilgisayarın yetişemediği hız paylaşana gösterilir, paylaşım bitince silinir', async () => {
+    const net = new Net(3)
+    await share(net, 2)
+    const s = net.n(2)
+    expect(s.view.share.lowFps).toBeNull()
+    s.cast.lowFps = 35
+    await net.run(1_500)
+    expect(s.view.share.lowFps).toBe(35)
+    s.session.stopShare()
+    await net.flush()
+    expect(s.view.share.lowFps).toBeNull()
+  })
+
   it('yalnızca yeten ve bilgisayarın kaldırdığı ayar seçilebilir; çift tıklama ikinci seçici açmaz', async () => {
     const net = new Net(3)
     const s = net.n(2)

@@ -63,6 +63,8 @@ export interface Broadcast {
    *  verir ve bunun için ana kısma ihtiyaç duymaz: ana kısım takılsa da yetki biter. İşçinin saati ayrı
    *  bir başlangıçtan işler, çevrilmelidir. Hata vermez. */
   lease(until: number): void
+  /** Bilgisayar seçilen kare hızına yetişemiyorsa ulaştığı hız (kare/sn) */
+  readonly lowFps: number | null
   /** Ekran şu an hareketli mi */
   moving(): boolean
   /** Yakalama, kodlayıcı ve saklanan son kare. `onEnded` çağrılmaz. */

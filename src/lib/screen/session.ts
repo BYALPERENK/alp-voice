@@ -28,6 +28,8 @@ export interface ScreenView {
     cap: number
     viewers: { id: number; watching: boolean }[]
     warn: '' | 'sharer' | 'link'
+    /** Bilgisayar seçilen kare hızına yetişemiyorsa ulaştığı hız */
+    lowFps: number | null
     /** Son paylaşımın bitiş nedeni */
     ended: ShareEnd | ''
   }
@@ -47,7 +49,7 @@ export interface ScreenView {
 
 export function newScreenView(): ScreenView {
   return {
-    share: { phase: 'off', held: false, options: [], software: false, pickFailed: false, quality: null, audio: false, cap: 0, viewers: [], warn: '', ended: '' },
+    share: { phase: 'off', held: false, options: [], software: false, pickFailed: false, quality: null, audio: false, cap: 0, viewers: [], warn: '', lowFps: null, ended: '' },
     exposed: false,
     remote: null,
     watch: { phase: 'off', warn: 'none', ended: '', retryAt: 0 },
@@ -442,6 +444,7 @@ export class ScreenSession {
       cap: s?.cap ?? 0,
       viewers: s?.viewerList() ?? [],
       warn: s?.warn ?? '',
+      lowFps: s?.lowFps ?? null,
     })
     const r = this.state?.share
     put(this.view, { exposed: s !== null || this.picker.open, remote: r ? { owner: r.owner, live: r.phase === 'live', info: this.infoOf(r) } : null })

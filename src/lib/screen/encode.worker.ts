@@ -7,6 +7,7 @@
 import { Fanout } from './fanout'
 import { fitSize } from './frame-size'
 import type { Height } from './messages'
+import { PaceWatch } from './pace'
 import type { FromEncoder, StartEncode, ToEncoder } from './encode-messages'
 
 /** Taşıyıcı bundan büyük olmamalı: ekran kartının kodlayıcısına giderse birkaç kare sonra durabiliyor. */
@@ -42,6 +43,7 @@ const now = () => performance.now()
 
 let fan: Fanout | null = null
 let start: StartEncode
+let pace: PaceWatch
 let encoder: VideoEncoder | null = null
 let config: VideoEncoderConfig
 let carrier: WritableStreamDefaultWriter<VideoFrame>
@@ -84,6 +86,7 @@ function onChunk(c: EncodedVideoChunk) {
   const data = new ArrayBuffer(c.byteLength)
   c.copyTo(data)
   count.src++
+  pace.output(now())
   count.bytes += data.byteLength
   fan.push(data, c.type === 'key', now())
   sendCarrier(c.timestamp)
@@ -191,7 +194,9 @@ async function run() {
     stampBase = f.timestamp - now() * 1000
     last?.close()
     last = f.clone()
-    if (encoder!.encodeQueueSize > MAX_ENCODE_QUEUE) f.close()
+    const full = encoder!.encodeQueueSize > MAX_ENCODE_QUEUE
+    if (fan!.active(now())) pace.frame(now())
+    if (full) f.close()
     else encode(f, false)
   }
 }
@@ -199,9 +204,10 @@ async function run() {
 setInterval(() => {
   if (!fan || dead) return
   const t = now()
+  if (!fan.active(t)) pace.pause()
   // Tam kare isteği yeni kareyi beklemez: ekran duruyorsa son kareyle karşılanır.
   if (last && encoder && encoder.encodeQueueSize === 0 && t - resumedAt > RESUME_MS && (t - encodedAt > REPEAT_MS || (fan.keyDue(t) && t - encodedAt > 60))) encode(last.clone(), true)
-  scope.postMessage({ t: 'status', now: t, ...count, links: fan.status() })
+  scope.postMessage({ t: 'status', now: t, ...count, low: pace.low, links: fan.status() })
 }, 100)
 setInterval(() => {
   if (!dead && fan?.needsCarrier(now())) sendCarrier(carrierStamp + 1000)
@@ -211,6 +217,7 @@ scope.onmessage = ({ data: m }) => {
   if (m.t === 'start') {
     start = m
     fan = new Fanout(m.bitrate, m.lineBps)
+    pace = new PaceWatch(m.fps)
     run().catch(fatal)
     return
   }

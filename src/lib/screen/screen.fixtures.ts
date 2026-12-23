@@ -65,6 +65,7 @@ export class FakeCast implements Broadcast {
   until = 0
   stopped = false
   isMoving = true
+  lowFps: number | null = null
   constructor(readonly audio: boolean, readonly onEnded: () => void, private readonly order: string[], private readonly setup: (o: FakeOut) => void) {}
   open(ev: LinkEvents) {
     const o = new FakeOut(ev, this.audio)
