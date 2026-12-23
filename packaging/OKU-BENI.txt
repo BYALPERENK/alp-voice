@@ -41,10 +41,23 @@ daveti, zaten üye olan biri için arkadaş kodu oluştur.
 Katılmak: arkadaşın odadayken adına tıkla ve odasına katıl. Odana kimin nasıl
 katılacağını odadaki "Arkadaşlar" ayarından seçersin: doğrudan / bana sor / kapalı.
 
-Tek tıkla katılma için iki tarafta da bu sürüm olmalı.
+Tek tıkla katılma için iki tarafta da 0.3.0 ya da daha yeni sürüm olmalı.
+
+YENİ: Ekran paylaşımı
+---------------------
+Odadayken "Ekran paylaş"a bas, kaliteyi seç, sonra ekranı ya da pencereyi seç.
+- Paylaşan, izleyenler ve oda sahibi 0.4.0 ya da daha yeni sürüm kullanmalı.
+- Aynı anda bir kişi paylaşır; diğerleri "İzle"ye basınca görür.
+- Her kalitenin yanında en çok kaç kişinin izleyebileceği yazar.
+- Bilgisayar sesi için açılan pencerede "Sistem sesiyle paylaş" anahtarını da
+  aç. Arkadaşların sesi geri gönderilmez.
+- İnternetin yetmezse uygulama uyarır, düzelmezse görüntüyü kapatır; ses sürer.
 
 Denenecekler
 ------------
+- YENİ: Ekran paylaşımı: önce 1080p 30, sonra 1080p 60 ve 1440p. İzleyende
+  takılma var mı? Oyun açıkken paylaşınca oyun ya da konuşma sesi bozuluyor mu?
+- YENİ: Giriş/çıkış sesi: duyuluyor mu, seviyesi rahatsız ediyor mu?
 - Ses kalitesi, ping, mikrofon kapatma / sağırlaştırma, kişi başı ses ayarı
 - Ayarlar: giriş/çıkış cihazı, bas-konuş (PTT) / açık mikrofon
 - 3+ kişiyle grup; oda sahibinin ayrılıp sahipliği devretmesi
@@ -54,6 +67,12 @@ Denenecekler
 - YENİ: Ses algılama (Ayarlar → Konuşma → Ses algılama): konuşunca mikrofon
   açılır, susunca kapanır. Turuncu çizgiyi sürükleyerek eşiği ayarla; yeşil
   çubuk sesin. Kelime başı/sonu kesiliyor mu, oyun sesi mikrofonu açıyor mu?
+
+0.4.0'da değişenler
+-------------------
+- Ekran paylaşımı (yukarıdaki bölüme bak).
+- Biri odaya girince ya da çıkınca kısa bir bildirim sesi çalar.
+- İlk oda kurma ya da katılmada pencerenin kısa süre donması düzeldi.
 
 0.3.0'da değişenler
 -------------------
